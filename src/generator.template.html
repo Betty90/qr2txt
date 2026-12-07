@@ -53,6 +53,11 @@
       <label class="file">导入 .txt<input type="file" id="file" accept=".txt,text/plain"></label>
       <span id="stats"></span>
     </div>
+    <div class="row">
+      <input type="password" id="pwd" autocomplete="off"
+             placeholder="可选加密密码：设置后，扫码方需输入相同密码才能还原（留空 = 不加密）"
+             style="flex:1; min-width:240px; padding:10px; border:1px solid #ccd1e0; border-radius:8px; font-size:14px;">
+    </div>
     <div id="genErr"></div>
   </section>
 
@@ -100,20 +105,26 @@
     rd.readAsText(f, "utf-8");
   });
 
-  $("btnGen").addEventListener("click", function () {
+  $("btnGen").addEventListener("click", async function () {
     $("genErr").textContent = "";
+    $("btnGen").disabled = true;
     try {
       var t0 = Date.now();
-      F = QRGEN.buildFrames($("txt").value);
+      var pw = $("pwd").value;
+      F = pw ? await QRGEN.buildFramesSecure($("txt").value, { password: pw })
+             : QRGEN.buildFrames($("txt").value);
       var dt = Date.now() - t0;
       var maxV = Math.max.apply(null, F.versions);
       $("inputPane").style.display = "none";
       $("player").style.display = "block";
-      $("stats").textContent = F.n + " 帧 · QR v" + maxV + " · CRC " + F.gc + " · 生成 " + dt + "ms";
+      $("stats").textContent = (F.v === 2 ? "🔒 已加密 · " : "") + F.n + " 帧 · QR v" + maxV +
+        " · CRC " + F.gc + " · 生成 " + dt + "ms";
       show(0);
       play();               // 生成后直接进入轮播（US1）
     } catch (e) {
       $("genErr").textContent = (e && e.message) ? (e.code ? e.code + "：" + e.message : e.message) : String(e);
+    } finally {
+      $("btnGen").disabled = false;
     }
   });
 

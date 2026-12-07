@@ -75,6 +75,32 @@
     }
   }
 
+  /**
+   * v2 加密分帧（异步，spec §9）：frameSecure + 自适应分片，语义同 buildFrames。
+   * 返回 {frames(v=2), n, gc, chunk, v:2, qrs, versions, maxVersion}。
+   */
+  async function buildFramesSecure(text, opts) {
+    opts = opts || {};
+    const maxVersion = opts.maxVersion || 25;
+    const protocol = rootProtocol();
+    let chunk = opts.chunk || 800;
+    let F = await protocol.frameSecure(text, { chunk: chunk, password: opts.password });
+    for (;;) {
+      try {
+        const made = F.frames.map(s => makeQR(s, maxVersion));
+        return Object.assign({}, F, {
+          qrs: made.map(m => m.qr),
+          versions: made.map(m => m.version),
+          maxVersion: maxVersion,
+        });
+      } catch (e) {
+        if (chunk <= 50) throw new Error("分片过密：文本无法在 v" + maxVersion + " 内编码");
+        chunk = Math.floor(chunk / 2);
+        F = await protocol.frameSecure(text, { chunk: chunk, password: opts.password });
+      }
+    }
+  }
+
   /** QR 矩阵渲染到 canvas；border 为静区模块数（QR 规范 ≥4）。 */
   function drawQR(qr, canvas, scale, border) {
     const n = qr.getModuleCount();
@@ -90,5 +116,6 @@
         ctx.fillRect((border + r) * scale, (border + c) * scale, scale, scale);
   }
 
-  return { init: init, makeQR: makeQR, buildFrames: buildFrames, drawQR: drawQR };
+  return { init: init, makeQR: makeQR, buildFrames: buildFrames,
+           buildFramesSecure: buildFramesSecure, drawQR: drawQR };
 });

@@ -14,6 +14,7 @@ globalThis.pako = pakoLib;
 
 const outDir = process.argv[2] || "/tmp/qr2txt_e2e";
 const nChars = parseInt(process.argv[3] || "3000", 10);
+const pw = process.argv[4] || "";              // 第 4 参数 = 口令（启用 v2 加密帧）
 
 function variedCJK(n) {
   let s = "";
@@ -74,7 +75,8 @@ function qrToRGBA(qr, scale, border) {         // 与 drawQR 同构：模块 →
 }
 
 const text = variedCJK(nChars);
-const F = QRGEN.buildFrames(text);
+const F = pw ? await QRGEN.buildFramesSecure(text, { password: pw })
+             : QRGEN.buildFrames(text);
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(outDir, "frames"), { recursive: true });
 for (const i of F.frames.map((_, i) => i).reverse()) {   // 乱序写文件：喂给扫描端验证乱序容忍
@@ -85,6 +87,6 @@ for (const i of F.frames.map((_, i) => i).reverse()) {   // 乱序写文件：�
 }
 fs.writeFileSync(path.join(outDir, "original.txt"), text, "utf-8");
 console.log(JSON.stringify({
-  outDir: outDir, n: F.n, gc: F.gc, chars: text.length,
+  outDir: outDir, n: F.n, gc: F.gc, chars: text.length, v: F.v, encrypted: !!pw,
   framesDir: path.join(outDir, "frames"),
 }));

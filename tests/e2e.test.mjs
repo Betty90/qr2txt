@@ -1,5 +1,6 @@
-// tests/e2e.test.mjs —— QR 编解码端到端（specs/acceptance.md AC3 T-QR / AC4 T-E2E）
-// 运行：bun tests/e2e.test.mjs
+// tests/e2e.test.mjs —— QR 编解码端到端（AC3 T-QR / AC4 T-E2E / AC10 T-ENC）
+// 运行：bun tests/e2e.test.mjs（或 node tests/e2e.test.mjs）
+import zlib from "node:zlib";
 import qrcodeLib from "../vendor/qrcode-generator.js";
 import QR2TXTlib from "../src/protocol.js";
 import pakoLib from "../vendor/pako.min.js";
@@ -10,11 +11,8 @@ globalThis.qrcode = qrcodeLib;
 globalThis.QR2TXT = QR2TXTlib;
 globalThis.pako = pakoLib;
 
-let pass = 0, fail = 0;
-function t(name, fn) {
-  try { fn(); pass++; console.log("  ok  " + name); }
-  catch (e) { fail++; console.error("  FAIL " + name + "\n      " + (e && e.message)); }
-}
+const TESTS = [];
+function t(name, fn) { TESTS.push({ name, fn }); }
 function eq(a, b, msg) {
   if (a !== b) throw new Error((msg ? msg + ": " : "") +
     "expected " + JSON.stringify(b) + ", got " + JSON.stringify(a));
@@ -102,7 +100,48 @@ t("缺帧→补扫→合并（US4 流程）", () => {
   eq(r.text, text, "原文一致");
 });
 
-process.on("exit", () => {
-  console.log("\n" + pass + " passed, " + fail + " failed");
-  if (fail) process.exitCode = 1;
+// ---------- T-ENC（AC10：加密端到端） ----------
+const PW = "口令-test-123";
+
+t("加密端到端：500 字 → v2 帧 QR 往返 → mergeSecure == 原文", async () => {
+  const text = variedCJK(500);
+  const F = await QRGEN.buildFramesSecure(text, { password: PW });
+  eq(F.frames.every(s => JSON.parse(s).v === 2), true, "全部 v2 帧");
+  eq(F.frames.length, F.n, "帧数一致");
+  const order = F.frames.map((_, i) => i).reverse();
+  const c = new QR2TXT.Collector();
+  for (const i of order) c.add(scanQR(F.qrs[i]));
+  c.add(scanQR(F.qrs[0]));                 // 乱序 + 重复
+  const r = await c.mergeSecure(PW);
+  eq(r.ok, true, "mergeSecure ok");
+  eq(r.text, text, "原文逐字节一致");
+  // 错误口令（同一收集器重试）
+  const bad = await c.mergeSecure("错误口令");
+  eq(bad.code, "ErrPassword", "错误口令报 ErrPassword");
 });
+
+t("加密端到端：篡改密文帧 → mergeSecure 必败", async () => {
+  const text = variedCJK(4000);
+  const F = await QRGEN.buildFramesSecure(text, { password: PW });
+  if (F.n < 3) throw new Error("fixture 需 ≥3 帧");
+  const scanned = F.frames.map((_, i) => scanQR(F.qrs[i]));
+  const f = JSON.parse(scanned[2]);
+  f.d = f.d.slice(0, 8) + (f.d[8] === "A" ? "B" : "A") + f.d.slice(9);   // base64 合法篡改
+  scanned[2] = JSON.stringify(f);
+  const c = new QR2TXT.Collector();
+  scanned.forEach(s => c.add(s));
+  const r = await c.mergeSecure(PW);
+  eq(r.ok, false, "必须失败");
+  if (!["ErrPassword", "ErrBase64"].includes(r.code)) throw new Error("错误码不符: " + r.code);
+});
+
+// ---------- 运行器 ----------
+let pass = 0, fail = 0;
+(async () => {
+  for (const tc of TESTS) {
+    try { await tc.fn(); pass++; console.log("  ok  " + tc.name); }
+    catch (e) { fail++; console.error("  FAIL " + tc.name + "\n      " + (e && e.message)); }
+  }
+  console.log("\n" + pass + " passed, " + fail + " failed");
+  if (fail) process.exit(1);
+})();

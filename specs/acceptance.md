@@ -57,8 +57,8 @@ PC 轮播 + 手机相机模式，5000 汉字 ≤ 20 帧，收齐自动合并且 
 | AC3 | ✅ PASS（每帧 QR v≤25，编码→像素→jsQR 往返一致） | 自动 | 2026-12-07 | tests/e2e.test.mjs T-QR |
 | AC4 | ✅ PASS（5000 字乱序+重复+补扫逐字节还原；3000 字无头驱动 dist 两端一致） | 自动 | 2026-12-07 | e2e T-E2E + dist 页面驱动 |
 | AC5 | ✅ PASS（dist 两端 file:// 全流程可用；构建断言/无残留占位符） | 自动 | 2026-12-07 | tools/build.py + 无头浏览器 |
-| AC9 | | 自动 | | T-ENC 用例组 |
-| AC10 | | 自动 | | e2e T-ENC |
+| AC9 | ✅ PASS 9/9 T-ENC（I6/I7/I8、混批、误用 API、空口令全覆盖；bun/node/Chromium） | 自动 | 2026-12-07 | tests/protocol.test.* |
+| AC10 | ✅ PASS 2/2（加密 QR 往返 + 篡改必败；无头驱动 dist 加密流：错口令重试→正口令逐字节还原） | 自动 | 2026-12-07 | tests/e2e.test.* + dist 页面驱动 |
 | AC6 | | | | |
 | AC7 | | | | |
 | AC8 | | | | |

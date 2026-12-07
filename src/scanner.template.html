@@ -86,6 +86,16 @@
     <div style="margin-top:10px"><button id="btnReset" class="sec">清空重扫</button></div>
   </div>
 
+  <div class="card" id="pwdCard" style="display:none">
+    <h2>解密口令</h2>
+    <p class="hint">该批次已加密（协议 v2）。输入生成端设置的密码后点「尝试合并」。</p>
+    <div class="row">
+      <input type="password" id="pwd" autocomplete="off" placeholder="解密密码"
+             style="flex:1; min-width:160px; padding:12px; border:1px solid #ccd1e0; border-radius:8px; font-size:16px;">
+      <button id="btnDecrypt">尝试合并</button>
+    </div>
+  </div>
+
   <div class="card" id="resultWrap">
     <h2>还原结果</h2>
     <span id="crcBadge" class="badge ok"></span>
@@ -156,19 +166,16 @@
   function finish() {
     done = true;
     stopCam();
+    if (collector.v === 2) {                 // v2 加密批次：等待口令（R18）
+      $("missing").className = "all";
+      $("missing").textContent = "已收齐 ✓ 该批次已加密，请输入口令合并";
+      $("pwdCard").style.display = "block";
+      $("pwd").focus();
+      return;
+    }
     var r = collector.merge();
     if (r.ok) {
-      $("errBox").style.display = "none";
-      $("result").textContent = r.text;
-      $("crcBadge").textContent = "CRC 校验通过 ✓ " + collector.gc;
-      $("resultWrap").style.display = "block";
-      $("btnCopy").disabled = false;
-      $("btnSave").disabled = false;
-      $("missing").className = "all";
-      $("missing").textContent = "已收齐并合并完成 ✓";
-      if (navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (e) {} }
-      beep();
-      toast("已还原 " + r.text.length + " 字符");
+      renderResult(r.text);
     } else {
       $("errBox").style.display = "block";
       $("errBox").textContent = "合并失败 —— " + r.code + "：" + r.message +
@@ -177,6 +184,41 @@
       done = false;   // 允许继续补帧重试
     }
   }
+
+  function renderResult(text) {
+    $("errBox").style.display = "none";
+    $("result").textContent = text;
+    $("crcBadge").textContent = "CRC 校验通过 ✓ " + collector.gc +
+      (collector.v === 2 ? " · 已解密 🔓" : "");
+    $("resultWrap").style.display = "block";
+    $("btnCopy").disabled = false;
+    $("btnSave").disabled = false;
+    $("missing").className = "all";
+    $("missing").textContent = "已收齐并合并完成 ✓";
+    if (navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (e) {} }
+    beep();
+    toast("已还原 " + text.length + " 字符");
+  }
+
+  // ---------- v2 解密合并（口令错误可重试，R18） ----------
+  $("btnDecrypt").addEventListener("click", async function () {
+    var pw = $("pwd").value;
+    if (!pw) { toast("请输入解密口令", true); return; }
+    $("btnDecrypt").disabled = true;
+    try {
+      var r = await collector.mergeSecure(pw);
+      if (r.ok) {
+        $("pwdCard").style.display = "none";
+        renderResult(r.text);
+      } else {
+        $("errBox").style.display = "block";
+        $("errBox").textContent = "解密失败 —— " + r.code + "：" + r.message +
+          (r.code === "ErrPassword" ? "（口令错误，可修改后重试）" : "");
+      }
+    } finally {
+      $("btnDecrypt").disabled = false;
+    }
+  });
 
   function beep() {
     try {
@@ -329,7 +371,9 @@
     done = false;
     lastData = null;
     $("resultWrap").style.display = "none";
+    $("pwdCard").style.display = "none";
     $("errBox").style.display = "none";
+    $("pwd").value = "";
     $("btnCopy").disabled = true;
     $("btnSave").disabled = true;
     updateProgress();
