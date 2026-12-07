@@ -116,6 +116,57 @@
         ctx.fillRect((border + r) * scale, (border + c) * scale, scale, scale);
   }
 
+  /**
+   * 等大渲染（R26）：把任意版本的 QR 铺满固定边长 targetSize（模块按 k=targetSize/(n+2*border)
+   * 比例缩放，整数像素块无抗锯齿）。返回纯 RGBA（bun/node 可测）。
+   */
+  function renderFit(qr, targetSize, border) {
+    border = border === undefined ? 4 : border;
+    const n = qr.getModuleCount();
+    const k = targetSize / (n + border * 2);
+    const data = new Uint8ClampedArray(targetSize * targetSize * 4);
+    data.fill(255);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (!qr.isDark(r, c)) continue;
+      const x0 = Math.round((border + r) * k), x1 = Math.round((border + r + 1) * k);
+      const y0 = Math.round((border + c) * k), y1 = Math.round((border + c + 1) * k);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const o = (y * targetSize + x) * 4;
+        data[o] = data[o + 1] = data[o + 2] = 0;
+      }
+    }
+    return { data: data, size: targetSize };
+  }
+
+  /** 等大渲染到 canvas（与 renderFit 同一套整数块数学）。 */
+  function drawQRFit(qr, canvas, targetSize, border) {
+    border = border === undefined ? 4 : border;
+    const n = qr.getModuleCount();
+    const k = targetSize / (n + border * 2);
+    canvas.width = canvas.height = targetSize;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, targetSize, targetSize);
+    ctx.fillStyle = "#000000";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (!qr.isDark(r, c)) continue;
+      const x = Math.round((border + r) * k);
+      const y = Math.round((border + c) * k);
+      const w = Math.round((border + r + 1) * k) - x;
+      const h = Math.round((border + c + 1) * k) - y;
+      ctx.fillRect(x, y, w, h);
+    }
+  }
+
+  /** 一批帧的等大显示边长（最大帧的自然边长，scale = 每模块像素）。 */
+  function fitSize(qrs, scale, border) {
+    border = border === undefined ? 4 : border;
+    let maxN = 0;
+    for (const qr of qrs) maxN = Math.max(maxN, qr.getModuleCount());
+    return (maxN + border * 2) * scale;
+  }
+
   return { init: init, makeQR: makeQR, buildFrames: buildFrames,
-           buildFramesSecure: buildFramesSecure, drawQR: drawQR };
+           buildFramesSecure: buildFramesSecure, drawQR: drawQR,
+           renderFit: renderFit, drawQRFit: drawQRFit, fitSize: fitSize };
 });

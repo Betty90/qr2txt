@@ -10603,6 +10603,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       <button id="btnCamStop" class="sec" style="display:none">停止</button>
     </div>
     <div id="camWrap"><video id="cam" playsinline muted></video></div>
+    <div id="camStatus" style="font-size:14px; color:#55607a; margin-top:8px; min-height:20px"></div>
     <p class="hint" id="camHint">对准 PC 屏幕上轮播的二维码，自动逐帧收账；收齐自动停止并合并。<b>本地打开（file://）时浏览器不开放相机</b>——请访问在线版 <b>https://betty90.github.io/qr2txt/</b>（已部署；或自行托管 docs/ 目录到任意 HTTPS）。</p>
   </div>
 
@@ -10641,7 +10642,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 (function () {
   "use strict";
   var collector = new QR2TXT.Collector();
-  var done = false, camOn = false, stream = null, lastData = null, rafId = null;
+  var done = false, camOn = false, stream = null, rafId = null, camOkAt = 0;
   var c = document.createElement("canvas");
   var cctx = c.getContext("2d", { willReadFrequently: true });
   var toastTimer = null;
@@ -10687,7 +10688,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var m = $("missing");
     if (st.missing.length) {
       m.className = "";
-      m.textContent = "缺帧（回到 PC 重播对应编号）：" + st.missing.join("、");
+      m.textContent = "缺第 " + st.missing.map(function (x) { return x + 1; }).join("、") +
+        " 页（共 " + st.n + " 页）——在 PC 生成器「跳转」框输入该页号重播";
     } else {
       m.className = "all";
       m.textContent = "已收齐，正在合并……";
@@ -10710,7 +10712,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     } else {
       $("errBox").style.display = "block";
       $("errBox").textContent = "合并失败 —— " + r.code + "：" + r.message +
-        (r.frame !== undefined ? "（第 " + r.frame + " 帧）" : "") +
+        (r.frame !== undefined ? "（第 " + (r.frame + 1) + " 页）" : "") +
         "。请点「清空重扫」，或补扫可疑帧后重试。";
       done = false;   // 允许继续补帧重试
     }
@@ -10848,7 +10850,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       var p = v.play();
       if (p && p.catch) p.catch(function () {});
       camOn = true;
-      lastData = null;
+      camOkAt = Date.now();                     // R27：相机状态行的"最近成功"计时
       $("camWrap").style.display = "block";
       $("btnCam").style.display = "none";
       $("btnCamStop").style.display = "inline-block";
@@ -10860,9 +10862,20 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           cctx.drawImage(v, 0, 0, c.width, c.height);
           var d = cctx.getImageData(0, 0, c.width, c.height);
           var r = jsQR(d.data, c.width, c.height, { inversionAttempts: "dontInvert" });
-          if (r && r.data && r.data !== lastData) {   // 同一画面停留时不重复入账
-            lastData = r.data;
-            onFrame(r.data, null);
+          if (r && r.data) {
+            var st = onFrame(r.data, null);              // R27：门控移除——收集器幂等
+            if (st) {
+              camOkAt = Date.now();
+              $("camStatus").textContent = st.duplicate
+                ? "已收到过第 " + (st.i + 1) + " 页（重复忽略）"
+                : "✅ 已收到第 " + (st.i + 1) + " / " + st.n + " 页";
+            } else if (done) {
+              $("camStatus").textContent = "已完成合并，可停止相机";
+            } else {
+              camOkAt = Date.now();                      // 解码成功但入账失败：也算有活动，错误已由 toast/errBox 呈现
+            }
+          } else if (Date.now() - camOkAt > 2000) {      // R27：失败不再静默
+            $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光";
           }
         }
         rafId = requestAnimationFrame(tick);
@@ -10920,7 +10933,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   $("btnReset").addEventListener("click", function () {
     collector = new QR2TXT.Collector();
     done = false;
-    lastData = null;
+    camOkAt = 0;
     $("fileStat").textContent = "";
     $("resultWrap").style.display = "none";
     $("pwdCard").style.display = "none";

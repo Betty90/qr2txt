@@ -115,6 +115,8 @@
              : QRGEN.buildFrames($("txt").value);
       var dt = Date.now() - t0;
       var maxV = Math.max.apply(null, F.versions);
+      F.dispSize = QRGEN.fitSize(F.qrs, 8, 4);          // R26：等大显示（全部帧同一画布边长）
+      F.expSize = QRGEN.fitSize(F.qrs, 12, 4);          // R26：导出同规则（×12 高清）
       $("inputPane").style.display = "none";
       $("player").style.display = "block";
       $("stats").textContent = (F.v === 2 ? "🔒 已加密 · " : "") + F.n + " 帧 · QR v" + maxV +
@@ -131,10 +133,10 @@
   // ---------- 展示 ----------
   function show(i) {
     cur = ((i % F.n) + F.n) % F.n;
-    QRGEN.drawQR(F.qrs[cur], $("stage"), 8, 4);
+    QRGEN.drawQRFit(F.qrs[cur], $("stage"), F.dispSize, 4);   // R26：等大显示
     $("badge").textContent = (cur + 1) + "/" + F.n;
     $("frameNo").value = cur + 1;
-    $("gcInfo").textContent = "CRC32 " + F.gc + " · 帧序号 i=" + cur + " / n=" + F.n +
+    $("gcInfo").textContent = "CRC32 " + F.gc + " · 第 " + (cur + 1) + " 页 / 共 " + F.n + " 页" +
       " · 每帧自描述，乱序扫描无影响";
   }
 
@@ -182,7 +184,7 @@
     function next() {
       if (i >= F.n) return;
       var c = document.createElement("canvas");
-      QRGEN.drawQR(F.qrs[i], c, 12, 4);                   // 导出用高分辨率
+      QRGEN.drawQRFit(F.qrs[i], c, F.expSize, 4);             // R26：等大导出
       c.toBlob(function (blob) {
         var a = document.createElement("a");
         a.href = URL.createObjectURL(blob);

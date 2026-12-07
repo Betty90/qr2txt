@@ -196,6 +196,22 @@ t("T-PHOTO：QR 占 22% 宽模拟拍照 → SCAN 解码 == 原帧", () => {
   eq(SCAN.decodeImageData(ph.data, ph.w, ph.h), F.frames[0], "多尺度+增强解码出原帧");
 });
 
+// ---------- T-CAM（AC13：等大渲染与页号语义，R26） ----------
+t("T-CAM：renderFit 等大渲染——全部帧同一边长且逐帧往返成立", () => {
+  const F = QRGEN.buildFrames(variedCJK(3400));
+  const target = QRGEN.fitSize(F.qrs, 4, 4);           // 模块×4 的显示基准
+  const sizes = new Set();
+  F.qrs.forEach((qr, i) => {
+    const px = QRGEN.renderFit(qr, target, 4);
+    sizes.add(px.size);
+    const r = jsQR(px.data, px.size, px.size, { inversionAttempts: "dontInvert" });
+    eq(r ? r.data : null, F.frames[i], "第 " + i + " 帧等大渲染往返");
+  });
+  eq(sizes.size, 1, "所有帧画布边长一致");
+  const nat = F.qrs.map(q => (q.getModuleCount() + 8) * 4);
+  eq(nat.some(x => x !== nat[0]), true, "fixture 需含尺寸不齐的帧（否则用例无效）");
+});
+
 // ---------- 运行器 ----------
 let pass = 0, fail = 0;
 (async () => {

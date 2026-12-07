@@ -47,6 +47,11 @@ zip 内双端页面与对应磁盘产物逐字节一致；START-HERE.html 断网
 旧单尺度管线（一律降 1600）存在失败作对照；`SCAN.decodeImageData` 对全部用例解出与原帧一致的字符串。
 
 
+### AC13 尾帧丢失修复（tests/e2e.test.* 用例组 T-CAM，R26–R28）
+等大渲染：`renderFit/drawQRFit` 将全部帧渲染为同一画布边长（≤ 最大帧自然边长），逐帧 QR 往返成立；
+页号语义：缺帧 UI 显示"第 p 页"（p = i+1），与生成器跳转框输入语义一致（无头断言）；
+相机门控移除 + 状态行存在（无头断言）。
+
 ## B. 手工（用户在目标设备执行，checklist 见 README.md）
 
 ### AC6 平台矩阵 · 生成端
@@ -70,6 +75,7 @@ PC 轮播 + 手机相机模式，5000 汉字 ≤ 20 帧，收齐自动合并且 
 | AC9 | ✅ PASS 9/9 T-ENC（I6/I7/I8、混批、误用 API、空口令全覆盖；bun/node/Chromium） | 自动 | 2026-12-07 | tests/protocol.test.* |
 | AC11 | ✅ PASS（zip testzip/固定清单/逐字节一致/条目全 ASCII；START-HERE.html 无头可打开） | 自动 | 2026-12-07 | build.py 打包段 |
 | AC12 | ✅ PASS（40%/22% 降质照片：旧管线失败对照 + SCAN 解码==原帧；bun/node/Chromium 10/10；dist 页 2 张 12MP 降质照片 5.4s 全入账并逐字节还原） | 自动 | 2026-12-07 | e2e T-PHOTO |
+| AC13 | ✅ PASS（renderFit 等大往返 11/11 bun/node；dist 实测：全帧画布 968px 恒定、缺索引 7 显示"缺第 8 页"+跳转指引、camStatus 存在） | 自动 | 2026-12-07 | e2e T-CAM + 无头 dist 断言 |
 | AC6 | | | | |
 | AC7 | | | | |
 | AC8 | | | | |
