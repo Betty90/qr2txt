@@ -1,6 +1,6 @@
-# qr2txt 分帧协议 v1（Protocol Specification）
+# qr2txt 分帧协议（v1 / v2）（Protocol Specification）
 
-- 版本: 1
+- 版本: 2（v1 全兼容；v2 = 可选口令加密，见 §9）
 - 状态: Baseline
 - 本文件是协议的**唯一权威来源**。`src/protocol.js` 的实现必须与之一致；行为与规范冲突时，先改本文件、跑全量测试，再改代码。
 
@@ -94,5 +94,59 @@ QR2TXT.E                  // 错误码常量表
 
 ## 8. 演进规则
 
-- `v` 字段是唯一前向兼容开关；接收端遇到 `v != 1` 一律拒绝并提示。
+- `v` 字段是唯一前向兼容开关；接收端遇到不支持的 `v` 一律拒绝并提示（当前实现支持 1、2）。
 - chunk 默认值、QR 版本上限等生成端参数调整**不**构成协议版本变化；帧格式（字段/语义）任何变化必须 bump `v` 并先更新本文件。
+
+## 9. v2 扩展：口令加密（2026-12-07 增补）
+
+### 9.1 动机
+v1 的 zlib 只是压缩，任何拿到帧图的人都能还原。v2 在压缩之后增加 AES-GCM 认证加密：密钥由发送方口令派生，扫码方输入相同口令才能还原。v2 为**可选路径**：不设口令时生成端行为与 v1 完全一致。
+
+### 9.2 数据流（在 v1 的 comp 外套一层加密）
+
+```
+编码: text → UTF-8 → zlib → comp → AES-256-GCM(key, iv) → ct → 按 chunk 切片 → 帧(v=2)
+      key = PBKDF2-HMAC-SHA256(口令, salt=es, 迭代=ek, 32 字节)
+还原: 帧收集（同 v1 语义）→ 拼接 → ct → 解密 → comp → CRC32 比对 gc → inflate → text
+```
+
+### 9.3 帧格式 v2
+
+```json
+{"v":2,"i":3,"n":17,"gc":"1a2b3c4d","d":"<base64>","es":"<salt b64>","ev":"<iv b64>","ek":200000}
+```
+
+- `gc` 语义不变：**crc32(明文 comp)**（解密成功后校验；GCM tag 是第一层完整性）；
+- `es` = 16 字节随机盐；`ev` = 12 字节随机 IV；`ek` = PBKDF2 迭代次数（默认 200000）；
+- 同一批次所有帧的 `es/ev/ek` 必须一致，与 `n/gc` 同等一致性约束（违反 → `ErrFrameFormat`）；
+- 字节预算：v2 帧总长 ≤ 1250（e 三字段约 +56 字符，默认 chunk=800 仍满足，QR 版本上限 25 不变）。
+
+### 9.4 密码学参数（两端必须一致实现）
+
+| 项 | 取值 |
+|---|---|
+| KDF | PBKDF2-HMAC-SHA256，salt=`es`，迭代=`ek`，输出 32 字节 |
+| 加密 | AES-256-GCM（WebCrypto `AES-GCM`），IV 12 字节，tag 128 位随密文输出 |
+| 口令 | 非空字符串，按 UTF-8 原始字节参与 KDF，**不做** Unicode 规范化 |
+| 依赖 | `globalThis.crypto.subtle`（浏览器 / node≥20 / bun 原生可用；缺失 → `ErrCrypto`） |
+
+### 9.5 接口（异步；v1 同步 API 保持零变化）
+
+```js
+await QR2TXT.frameSecure(text, {chunk=800, password})    // → {frames(v=2), n, gc, chunk}
+await collector.mergeSecure(password)                    // → {ok:true, text} | {ok:false, code, ...}
+```
+
+- `Collector` 同时接受 v1/v2 帧；单批次内 `v` 不一致 → `ErrFrameFormat`；
+- 对 v2 批次调用同步 `merge()` → `ErrEncrypted`（提示改用 `mergeSecure`）；对 v1 批次调用 `mergeSecure` → 同理；
+- 新错误码：`ErrCrypto`（环境无 WebCrypto）、`ErrPassword`（GCM 认证失败：口令错误或密文损坏）、`ErrEncrypted`（加密状态与合并方法不匹配）。空口令 / 非字符串口令 → `ErrFrameFormat`。
+
+### 9.6 v2 追加不变量
+
+- I6 `frameSecure → mergeSecure(正确口令)` 乱序+重复 → 原文逐字节一致；
+- I7 错误口令 → `ErrPassword`，任何失败路径**绝不输出文本**；
+- I8 篡改任一帧 `d`（保持 base64 合法）→ `mergeSecure` 必败（`ErrPassword`/`ErrBase64` 之一）。
+
+### 9.7 兼容
+
+`decodeFrame` 接受 `v ∈ {1,2}`；v1 行为零变化（既有 12 条回归测试保障）。仅支持 v1 的旧扫描端收到 v2 帧 → `ErrVersion` 提示升级（符合 §8）。

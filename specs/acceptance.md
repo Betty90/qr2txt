@@ -29,6 +29,14 @@
 两产物在断网浏览器中可完成各自主流程（生成端产帧、扫描端相册模式合并 AC4 的帧图）；
 产物内无残留占位符，vendor 三库与 protocol.js 各内联恰好一次。
 
+### AC9 口令加密往返（tests/protocol.test.* 用例组 T-ENC）
+500 字中文 + 口令：`frameSecure` → 乱序+重复收集 → `mergeSecure(口令)` → 原文逐字节一致；
+错误口令 → `ErrPassword`；v1/v2 混批 → `ErrFrameFormat`；空口令 / 对 v2 批次误用同步 `merge()` → 对应错误码。
+
+### AC10 加密端到端（tests/e2e.test.*）
+加密帧经 QR 编码 → 像素 → jsQR 解码 → 收集 → `mergeSecure` → 原文一致；
+篡改密文（保持 base64 合法）后 `mergeSecure` 必败。
+
 ## B. 手工（用户在目标设备执行，checklist 见 README.md）
 
 ### AC6 平台矩阵 · 生成端
@@ -49,6 +57,8 @@ PC 轮播 + 手机相机模式，5000 汉字 ≤ 20 帧，收齐自动合并且 
 | AC3 | ✅ PASS（每帧 QR v≤25，编码→像素→jsQR 往返一致） | 自动 | 2026-12-07 | tests/e2e.test.mjs T-QR |
 | AC4 | ✅ PASS（5000 字乱序+重复+补扫逐字节还原；3000 字无头驱动 dist 两端一致） | 自动 | 2026-12-07 | e2e T-E2E + dist 页面驱动 |
 | AC5 | ✅ PASS（dist 两端 file:// 全流程可用；构建断言/无残留占位符） | 自动 | 2026-12-07 | tools/build.py + 无头浏览器 |
+| AC9 | | 自动 | | T-ENC 用例组 |
+| AC10 | | 自动 | | e2e T-ENC |
 | AC6 | | | | |
 | AC7 | | | | |
 | AC8 | | | | |

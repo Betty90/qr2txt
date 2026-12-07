@@ -584,9 +584,22 @@ async function startCam() {
 
 用户在 Win7/10/11 + 三类手机执行 AC6–AC8，回填状态表；开放问题 Q1/Q2 关闭。
 
+## 8. M6 —— 口令加密 v2（规格增量：specs/protocol.md §9）
+
+| 任务 | 产出 | 验证 |
+|---|---|---|
+| 6.1 规格增量 | protocol §9 / requirements §3.4 / acceptance AC9-AC10 / 本节 | 文档一致 |
+| 6.2 红测试 | protocol.test.*（测试框架 async 化 + T-ENC 用例组） | 新用例全部失败 |
+| 6.3 实现 | protocol.js：frameSecure/mergeSecure、decodeFrame 收 v2、Collector v 一致性 | 12 + 新用例全绿 |
+| 6.4 生成端集成 | gencode.buildFramesSecure + 生成器密码框（可选） | e2e T-ENC |
+| 6.5 扫描端集成 | 扫描器密码框 + mergeSecure + 错误口令重试 | 无头驱动加密流 |
+| 6.6 交付 | 重建 dist/hosting + README/验收表回填 | 全量回归 + 无头绿 |
+
+加密参数（与 protocol §9 一致）：PBKDF2-HMAC-SHA256（盐 16B、IV 12B、迭代 200000）+ AES-256-GCM，走 `globalThis.crypto.subtle`（浏览器/node/bun 通用，无需注入）。
+
 ---
 
-## 8. 风险与对策
+## 9. 风险与对策
 
 | 风险 | 对策 |
 |---|---|
@@ -596,13 +609,13 @@ async function startCam() {
 | vendor 内联破坏 HTML（`</script>`） | Task 2.1 grep 校验 + build.py 断言 |
 | 协议实现漂移 | 规格即契约：改协议先改 `specs/protocol.md` 并跑全测（Task 1.4 已示范一次） |
 
-## 9. SDD 演进规则
+## 10. SDD 演进规则
 
 1. 行为变更 → 先改 `specs/`，同一提交内带上代码与测试（反 spec-then-forget）；
 2. `specs/protocol.md` §7 不变量是回归测试的固定清单，新不变量必须同步补用例；
 3. 需求增删走 `requirements.md` 的 MUST/SHOULD/MAY 评级，验收表同步增删行。
 
-## 10. 执行方式（计划完成后二选一）
+## 11. 执行方式（计划完成后二选一）
 
 1. **本会话逐任务执行**（推荐）：我按 M1→M5 顺序实现，每任务跑验证再提交，里程碑处汇报；
 2. **独立会话批量执行**：新开会话加载 `skill://executing-plans`，按本计划检查点推进。
