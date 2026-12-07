@@ -6,7 +6,7 @@
 
 **Architecture:** 双端都是**零安装单文件网页**（`dist/`），由 `tools/build.py` 将三方库与共享协议库内联进 HTML 模板组装而成。核心是 `src/protocol.js`——分帧协议 v1（`specs/protocol.md`）的唯一实现，两端复用：zlib 压缩 → 按字节分片 → 每帧自描述 JSON（`v/i/n/gc/d`）→ QR byte 模式；扫描端按帧号 Map 累积（乱序/重复幂等），收齐后拼接、解压、CRC32 终验。
 
-**Tech Stack:** 纯 ES2020 前端，无框架、无构建依赖。vendor 三库（均 MIT，随仓库内联）：nayuki `qrcodegen.js`（QR 生成）、`jsQR`（QR 解码）、`pako`（zlib）。开发期测试：bun/node（协议单测）+ 本机无头 Chromium（端到端）。构建脚本 Python 3.6+（用户 Windows 上可复跑）。
+**Tech Stack:** 纯 ES2020 前端，无框架、无构建依赖。vendor 三库（均 MIT，随仓库内联）：`qrcode-generator`（kazuhikoarase，QR 生成；改用原因：nayuki 仓库 JS 版仅有 TypeScript 源、无编译产物可引）、`jsQR`（QR 解码）、`pako`（zlib）。开发期测试：bun/node（协议单测）+ 本机无头 Chromium（端到端）。构建脚本 Python 3.6+（用户 Windows 上可复跑）。
 
 ---
 
@@ -25,7 +25,7 @@ qr2txt/
 │   ├── generator.template.html    # PC 生成器源码模板
 │   └── scanner.template.html      # 手机扫描端源码模板
 ├── vendor/                        # 内联用三方库（MIT）
-│   ├── qrcodegen.js
+│   ├── qrcode-generator.js
 │   ├── jsQR.js
 │   └── pako.min.js
 ├── tools/
@@ -388,7 +388,7 @@ t("gc 与压缩流一致（I5）", () => {
 
 ```bash
 mkdir -p vendor
-curl -fsSL -o vendor/qrcodegen.js  https://cdn.jsdelivr.net/gh/nayuki/QR-Code-generator@master/javascript/qrcodegen.js
+curl -fsSL -o vendor/qrcode-generator.js https://unpkg.com/qrcode-generator@1.4.4/qrcode.js
 curl -fsSL -o vendor/jsQR.js       https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js
 curl -fsSL -o vendor/pako.min.js   https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js
 grep -L "MIT" vendor/*.js          # 期望空输出：三个文件均含 MIT 许可声明
@@ -411,26 +411,42 @@ grep -l "</script" vendor/*.js     # 期望空输出：内联安全
 **核心算法（完整代码进模板）：**
 
 ```js
-function buildFrames(text) {                    // R4 自适应分片
+// 启动时执行一次：qrcode-generator 默认 stringToBytes 按 charCode 截断，中文必须换 UTF-8 版
+qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+
+function makeQR(text, maxVersion) {             // 从 v1 递增试到 maxVersion，返回 {qr, version}
+  for (let t = 1; t <= maxVersion; t++) {
+    try {
+      const qr = qrcode(t, "L");
+      qr.addData(text, "Byte");
+      qr.make();
+      return {qr: qr, version: t};
+    } catch (e) { /* "code length overflow" → 试下一版本 */ }
+  }
+  throw new Error("帧内容超出 QR v" + maxVersion + " 容量");
+}
+function buildFrames(text) {                    // R4 自适应分片：任一帧超 v25 → chunk 减半重切
   let chunk = 800;
   for (;;) {
     const F = QR2TXT.frame(text, {chunk});
-    const qrs = F.frames.map(s => qrcodegen.QrCode.encodeText(s, qrcodegen.QrCode.Ecc.LOW));
-    if (Math.max(...qrs.map(q => q.version)) <= 25)
-      return Object.assign(F, {qrs});
-    if (chunk <= 50) throw new Error("分片过密");
-    chunk = Math.floor(chunk / 2);
+    try {
+      const made = F.frames.map(s => makeQR(s, 25));
+      return Object.assign(F, {qrs: made.map(m => m.qr), versions: made.map(m => m.version)});
+    } catch (e) {
+      if (chunk <= 50) throw new Error("分片过密");
+      chunk = Math.floor(chunk / 2);
+    }
   }
 }
-function drawQR(qr, canvas, scale, border) {    // 静区 4 模块（QR 规范）
-  const n = qr.size;
+function drawQR(qr, canvas, scale, border) {    // 静区 4 模块（QR 规范）；isDark(row, col)
+  const n = qr.getModuleCount();
   canvas.width = canvas.height = (n + border * 2) * scale;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = "#000";
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
-    if (qr.getModule(x, y))
-      ctx.fillRect((border + x) * scale, (border + y) * scale, scale, scale);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
+    if (qr.isDark(r, c))
+      ctx.fillRect((border + r) * scale, (border + c) * scale, scale, scale);
 }
 ```
 
@@ -533,7 +549,7 @@ async function startCam() {
 ### Task 4.1 `tools/build.py`
 
 - 读 `src/*.template.html`，把 `<!--@vendor/...-->`、`<!--@src/protocol.js-->` 占位符替换为文件内容；
-- 断言：无残留占位符；产物内 `qrcodegen`/`jsQR`/`pako`/`QR2TXT` 各出现且仅内联一次；
+- 断言：无残留占位符；产物内 `qrcode-generator`/`jsQR`/`pako`/`QR2TXT` 各出现且仅内联一次；
 - 语法基线 Python 3.6（Windows 7 用户可复跑）；
 - 输出 `dist/qr2txt-generator.html`、`dist/qr2txt-scanner.html`，打印字节数。
 
