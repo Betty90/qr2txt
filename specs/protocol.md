@@ -77,6 +77,7 @@ class QR2TXT.Collector {
   merge()            // complete → {ok:true, text}；否则 {ok:false, code, frame?, message}
 }
 QR2TXT.crc32(Uint8Array)  // → uint32
+QR2TXT.hex8(number)       // → uint32 的 8 位小写十六进制字符串（帧 gc 一致性断言用）
 QR2TXT.b64enc(Uint8Array) / QR2TXT.b64dec(string)   // 严格 base64
 QR2TXT.E                  // 错误码常量表
 ```
