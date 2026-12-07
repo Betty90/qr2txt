@@ -209,7 +209,20 @@ t("T-CAM：renderFit 等大渲染——全部帧同一边长且逐帧往返成�
   });
   eq(sizes.size, 1, "所有帧画布边长一致");
   const nat = F.qrs.map(q => (q.getModuleCount() + 8) * 4);
-  eq(nat.some(x => x !== nat[0]), true, "fixture 需含尺寸不齐的帧（否则用例无效）");
+  eq(new Set(nat).size, 1, "零填充后全批自然尺寸一致（I9）；renderFit 往返在等比渲染下仍成立");
+});
+
+// ---------- T-PAD（AC14：传输级零填充，R29/R30） ----------
+t("T-PAD：全批帧 d 等长 + 同一 QR 版本（尾帧与其它帧同构）", () => {
+  const F = QRGEN.buildFrames(variedCJK(3400));
+  const dLens = new Set(F.frames.map(s => JSON.parse(s).d.length));
+  eq(dLens.size, 1, "全部帧 d 等长（零填充）");
+  eq(new Set(F.versions).size, 1, "全批同一 QR 版本（含尾帧）");
+});
+t("T-PAD：v2 加密批次同样 d 等长（预留 GCM tag）", async () => {
+  const F = await QRGEN.buildFramesSecure(variedCJK(2000), { password: "p" });
+  const dLens = new Set(F.frames.map(s => JSON.parse(s).d.length));
+  eq(dLens.size, 1, "v2 全部帧 d 等长");
 });
 
 // ---------- 运行器 ----------

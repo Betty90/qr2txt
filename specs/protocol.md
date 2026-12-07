@@ -8,12 +8,12 @@
 
 ```
 编码（PC 生成端）:
-  text --UTF-8--> bytes --zlib(RFC1950, level 9)--> comp --按 chunk 字节切片--> chunks[i]
+  text --UTF-8--> bytes --zlib(RFC1950, level 9)--> comp --零填充至 chunk 整数倍--> stream --按 chunk 字节切片--> chunks[i]
   chunk_i --base64--> d_i --组装 JSON--> frame 串 --QR byte 模式, ECC L, 版本≤25--> 图像
 
 解码（手机扫描端）:
   QR 内容 --JSON 解析--> {i, d} 存入 Map（按 i 去重）
-  收齐 n 帧 --> 按 i 升序 --> 逐帧 base64 解码 --> 拼接字节 --> inflate --> UTF-8 --> crc32 比对 gc --> 原文
+  收齐 n 帧 --> 按 i 升序 --> 逐帧 base64 解码 --> 拼接字节(含尾零) --> inflate(zlib 流自带结束标记，容忍尾零) --> UTF-8 --> crc32 拼接流 比对 gc --> 原文
 ```
 
 ## 2. 帧格式
@@ -29,10 +29,10 @@
 | `v` | int | 协议版本，必须 == 1 |
 | `i` | int | 帧序号，0 ≤ i < n |
 | `n` | int | 总帧数，1 ≤ n ≤ 9999 |
-| `gc` | string | `crc32(comp)` 的 8 位小写十六进制 |
+| `gc` | string | `crc32(stream)` 的 8 位小写十六进制（stream = 零填充后的传输流；未填充时即 comp） |
 | `d` | string | chunk 的标准 base64（`A-Za-z0-9+/`，含 `=` padding，严格模式） |
 
-**字节预算**：JSON 总长 ≤ 1250 字节。默认 `chunk = 800` 字节 → base64 1068 字符 + JSON 头约 50 字符 ≈ 1118 字节，落在 V25-L 字节容量（1273 字节）内并留有余量。
+**传输级零填充（v2.4，R29）**：comp 以 0x00 填充至 `n × chunk`（n = ceil(len(comp)/chunk)），使**全部帧的 `d` 等长**→ 全批同一个 QR 版本 → 尾帧与其它帧完全同构（显示/对焦/掩模/识别行为一致）。zlib 流自带 Adler-32 结束标记，接收端直接 inflate 即忽略尾零（node zlib 与 pako 均已实测容忍；旧接收端同样兼容）。comp 恰为 chunk 整数倍时不填充。
 
 **QR 约束**（生成端职责，协议层不感知）：byte 模式、ECC L、版本 ≤ 25。若超限，生成端将 chunk 减半重新分帧，下限 50 字节。
 
@@ -90,7 +90,8 @@ QR2TXT.E                  // 错误码常量表
 - I2 帧序任意打乱、同一帧重复加入：结果不变。
 - I3 缺帧：complete = false 且 missing 精确。
 - I4 篡改任一帧 `d` 的一个 base64 字符：merge() 必须失败（ErrBase64 / ErrCorrupt / ErrChecksum 之一），不得静默还原。
-- I5 `gc == hex(crc32(zlib 流))`。
+- I5 `gc == hex(crc32(零填充后的传输流))`（未填充时即 zlib 流本身）。
+- I9（v2.4，全协议）`frame` / `frameSecure` 产生的**全部帧 `d` 等长**（comp 加密前零填充至 chunk 整数倍）；生成端全批同一 QR 版本，尾帧与其余帧完全同构。
 
 ## 8. 演进规则
 
@@ -104,10 +105,9 @@ v1 的 zlib 只是压缩，任何拿到帧图的人都能还原。v2 在压缩�
 
 ### 9.2 数据流（在 v1 的 comp 外套一层加密）
 
-```
-编码: text → UTF-8 → zlib → comp → AES-256-GCM(key, iv) → ct → 按 chunk 切片 → 帧(v=2)
+编码: text → UTF-8 → zlib → comp → 零填充（使 ct = comp + 16B GCM tag 恰为 chunk 整数倍）→ stream → AES-256-GCM(key, iv) → ct → 按 chunk 切片（全等长）→ 帧(v=2)
       key = PBKDF2-HMAC-SHA256(口令, salt=es, 迭代=ek, 32 字节)
-还原: 帧收集（同 v1 语义）→ 拼接 → ct → 解密 → comp → CRC32 比对 gc → inflate → text
+还原: 帧收集（同 v1 语义）→ 拼接 → ct → 解密 → stream(含尾零) → CRC32 比对 gc → inflate → text
 ```
 
 ### 9.3 帧格式 v2
@@ -116,7 +116,7 @@ v1 的 zlib 只是压缩，任何拿到帧图的人都能还原。v2 在压缩�
 {"v":2,"i":3,"n":17,"gc":"1a2b3c4d","d":"<base64>","es":"<salt b64>","ev":"<iv b64>","ek":200000}
 ```
 
-- `gc` 语义不变：**crc32(明文 comp)**（解密成功后校验；GCM tag 是第一层完整性）；
+- `gc` 语义（v2.4 起）：**crc32(零填充后的明文 stream)**（解密成功后校验；GCM tag 是第一层完整性）；旧批次无填充时 stream 即 comp，语义等价；
 - `es` = 16 字节随机盐；`ev` = 12 字节随机 IV；`ek` = PBKDF2 迭代次数（默认 200000）；
 - 同一批次所有帧的 `es/ev/ek` 必须一致，与 `n/gc` 同等一致性约束（违反 → `ErrFrameFormat`）；
 - 字节预算：v2 帧总长 ≤ 1250（e 三字段约 +56 字符，默认 chunk=800 仍满足，QR 版本上限 25 不变）。
@@ -140,13 +140,12 @@ await collector.mergeSecure(password)                    // → {ok:true, text} 
 - `Collector` 同时接受 v1/v2 帧；单批次内 `v` 不一致 → `ErrFrameFormat`；
 - 对 v2 批次调用同步 `merge()` → `ErrEncrypted`（提示改用 `mergeSecure`）；对 v1 批次调用 `mergeSecure` → 同理；
 - 新错误码：`ErrCrypto`（环境无 WebCrypto）、`ErrPassword`（GCM 认证失败：口令错误或密文损坏）、`ErrEncrypted`（加密状态与合并方法不匹配）。空口令 / 非字符串口令 → `ErrFrameFormat`。
-
 ### 9.6 v2 追加不变量
 
 - I6 `frameSecure → mergeSecure(正确口令)` 乱序+重复 → 原文逐字节一致；
 - I7 错误口令 → `ErrPassword`，任何失败路径**绝不输出文本**；
 - I8 篡改任一帧 `d`（保持 base64 合法）→ `mergeSecure` 必败（`ErrPassword`/`ErrBase64` 之一）。
 
-### 9.7 兼容
+### 9.7 兼容（含 v2.4 零填充互通）
 
 `decodeFrame` 接受 `v ∈ {1,2}`；v1 行为零变化（既有 12 条回归测试保障）。仅支持 v1 的旧扫描端收到 v2 帧 → `ErrVersion` 提示升级（符合 §8）。

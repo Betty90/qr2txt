@@ -10297,9 +10297,16 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!Number.isInteger(chunk) || chunk < 1)
       throw err(E.ErrFrameFormat, "chunk 必须为正整数");
     const comp = (_deflate || defaultDeflate)(new TextEncoder().encode(text));
-    const gc = hex8(crc32(comp));
+    // R29 传输级零填充：comp → n×chunk，全部帧 d 等长（zlib 流自带结束标记，接收端 inflate 忽略尾零）
+    const n0 = Math.max(1, Math.ceil(comp.length / chunk));
+    let stream = comp;
+    if (n0 * chunk > comp.length) {
+      stream = new Uint8Array(n0 * chunk);
+      stream.set(comp);                               // 尾部保持 0x00
+    }
+    const gc = hex8(crc32(stream));                   // R30：gc = 填充后传输流的 CRC（未填充时即 comp）
     const chunks = [];
-    for (let i = 0; i < comp.length; i += chunk) chunks.push(comp.subarray(i, i + chunk));
+    for (let i = 0; i < stream.length; i += chunk) chunks.push(stream.subarray(i, i + chunk));
     if (chunks.length > 9999) throw err(E.ErrTooMany, "超过最大帧数 9999");
     const frames = chunks.map((c, i) =>
       JSON.stringify({ v: 1, i: i, n: chunks.length, gc: gc, d: b64enc(c) }));
@@ -10318,11 +10325,19 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!Number.isInteger(chunk) || chunk < 1)
       throw err(E.ErrFrameFormat, "chunk 必须为正整数");
     const comp = (_deflate || defaultDeflate)(new TextEncoder().encode(text));
+    // R29：加密前零填充——使 ct（= 明文 + 16B GCM tag）恰为 chunk 整数倍 → 全部帧 d 等长
+    const n0 = Math.max(1, Math.ceil((comp.length + 16) / chunk));
+    let stream = comp;
+    const target = n0 * chunk - 16;                   // 明文目标长度
+    if (target > comp.length) {
+      stream = new Uint8Array(target);
+      stream.set(comp);                               // 尾部保持 0x00
+    }
     const salt = cryptoRandom(16);
     const iv = cryptoRandom(12);
     const key = await deriveKey(password, salt, ITER);
-    const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: iv }, key, comp));
-    const gc = hex8(crc32(comp));                     // gc = 明文 comp 的 CRC（spec §9.3）
+    const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: iv }, key, stream));
+    const gc = hex8(crc32(stream));                   // R30：gc = 填充后明文的 CRC（spec §9.3）
     const es = b64enc(salt), ev = b64enc(iv);
     const chunks = [];
     for (let i = 0; i < ct.length; i += chunk) chunks.push(ct.subarray(i, i + chunk));

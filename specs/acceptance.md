@@ -52,6 +52,14 @@ zip 内双端页面与对应磁盘产物逐字节一致；START-HERE.html 断网
 页号语义：缺帧 UI 显示"第 p 页"（p = i+1），与生成器跳转框输入语义一致（无头断言）；
 相机门控移除 + 状态行存在（无头断言）。
 
+### AC14 传输级零填充（tests/e2e.test.* 用例组 T-PAD，R29/R30）
+
+`frame` / `frameSecure` 全批帧 `d` 等长；`QRGEN.buildFrames` 全批同一 QR 版本（含尾帧）；
+往返仍逐字节还原（bun/node 注入 node:zlib 直接 inflate 含尾零流，即顺带验证容忍性）。
+
+### AC15 显示尺寸可调（R31）
+生成器含「显示大小」滑杆（300–960，默认 480）；拖动后画布边长实时随动；默认画布 ≤ 500px。
+
 ## B. 手工（用户在目标设备执行，checklist 见 README.md）
 
 ### AC6 平台矩阵 · 生成端
@@ -76,6 +84,8 @@ PC 轮播 + 手机相机模式，5000 汉字 ≤ 20 帧，收齐自动合并且 
 | AC11 | ✅ PASS（zip testzip/固定清单/逐字节一致/条目全 ASCII；START-HERE.html 无头可打开） | 自动 | 2026-12-07 | build.py 打包段 |
 | AC12 | ✅ PASS（40%/22% 降质照片：旧管线失败对照 + SCAN 解码==原帧；bun/node/Chromium 10/10；dist 页 2 张 12MP 降质照片 5.4s 全入账并逐字节还原） | 自动 | 2026-12-07 | e2e T-PHOTO |
 | AC13 | ✅ PASS（renderFit 等大往返 11/11 bun/node；dist 实测：全帧画布 968px 恒定、缺索引 7 显示"缺第 8 页"+跳转指引、camStatus 存在） | 自动 | 2026-12-07 | e2e T-CAM + 无头 dist 断言 |
+| AC14 | ✅ PASS（全批 d 等长/同 QR 版本，e2e 13/13 bun/node；node:zlib 直接 inflate 含尾零流=容忍性证据；Mac-as-PC：480px 显示整页截图 9/9 相册全收、逐字节还原 3000 字） | 自动 | 2026-12-07 | e2e T-PAD + Mac-as-PC |
+| AC15 | ✅ PASS（滑杆默认 480、拖到 700 画布实时随动、无头断言；全屏自动放大已实现待真机复核） | 自动 | 2026-12-07 | 无头断言 |
 | AC6 | | | | |
 | AC7 | | | | |
 | AC8 | | | | |

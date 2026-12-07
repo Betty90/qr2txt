@@ -78,13 +78,17 @@
           <input type="range" id="speed" min="500" max="2000" step="100" value="800">
           <span id="speedVal">800ms</span>
         </span>
+        <span>显示大小
+          <input type="range" id="qrSize" min="300" max="960" step="20" value="480">
+          <span id="qrSizeVal">480px</span>
+        </span>
         <button id="btnFull" class="sec">全屏</button>
         <button id="btnExport" class="sec">导出全部 PNG</button>
         <button id="btnBack" class="sec">← 重新编辑</button>
       </div>
       <div id="hint">
         用手机打开 <b>qr2txt-scanner.html</b> 对准屏幕：轮播自动换帧，扫过的帧自动去重，乱序、漏扫都能补。
-        若手机提示缺某几帧，在上方「跳转」框输入编号重播该帧即可。全屏模式下扫码效果最佳。
+        若手机提示缺第 p 页，在上方「跳转」框输入 p 重播该页即可。<b>扫码不畅时：拖大「显示大小」或点「全屏」（自动放大到铺满屏幕）。</b>
       </div>
     </div>
   </section>
@@ -93,7 +97,7 @@
 (function () {
   "use strict";
   var F = null;            // buildFrames 结果
-  var cur = 0, timer = null, playing = false;
+  var cur = 0, timer = null, playing = false, fsSize = 0;   // fsSize：全屏时的自动放大尺寸
   function $(id) { return document.getElementById(id); }
 
   // ---------- 输入 ----------
@@ -133,7 +137,8 @@
   // ---------- 展示 ----------
   function show(i) {
     cur = ((i % F.n) + F.n) % F.n;
-    QRGEN.drawQRFit(F.qrs[cur], $("stage"), F.dispSize, 4);   // R26：等大显示
+    var disp = fsSize || parseInt($("qrSize").value, 10);   // R31：全屏自动放大优先
+    QRGEN.drawQRFit(F.qrs[cur], $("stage"), disp, 4);
     $("badge").textContent = (cur + 1) + "/" + F.n;
     $("frameNo").value = cur + 1;
     $("gcInfo").textContent = "CRC32 " + F.gc + " · 第 " + (cur + 1) + " 页 / 共 " + F.n + " 页" +
@@ -168,6 +173,10 @@
       timer = setInterval(function () { show(cur + 1); }, parseInt(this.value, 10));
     }
   });
+  $("qrSize").addEventListener("input", function () {   // R31：实时重绘当前帧
+    $("qrSizeVal").textContent = this.value + "px";
+    if (F) show(cur);
+  });
 
   // ---------- 全屏 ----------
   $("btnFull").addEventListener("click", function () {
@@ -175,6 +184,16 @@
     else if (document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen();
     }
+  });
+  document.addEventListener("fullscreenchange", function () {   // R31：全屏=扫码模式，自动放大
+    if (document.fullscreenElement) {
+      var vmin = Math.min(window.screen.width, window.screen.height) ||
+                 Math.min(window.innerWidth, window.innerHeight);
+      fsSize = Math.max(600, Math.min(1600, Math.round(vmin * 0.92)));
+    } else {
+      fsSize = 0;
+    }
+    if (F) show(cur);
   });
 
   // ---------- 导出 PNG（R5） ----------
