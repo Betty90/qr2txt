@@ -597,9 +597,30 @@ async function startCam() {
 
 加密参数（与 protocol §9 一致）：PBKDF2-HMAC-SHA256（盐 16B、IV 12B、迭代 200000）+ AES-256-GCM，走 `globalThis.crypto.subtle`（浏览器/node/bun 通用，无需注入）。
 
+## 9. M7 —— 交付包（规格增量：requirements §3.5 / acceptance AC11）
+
+| 任务 | 产出 | 验证 |
+|---|---|---|
+| 7.1 规格增量 | requirements §3.5（R20–R22）/ acceptance AC11 / 本节 | 文档一致 |
+| 7.2 构建升级 | build.py：PWA 输出 hosting→docs（GitHub Pages 网页上选 main / `/docs` 即启用，无需手工搬运）；新增打包段产出 deliver/qr2txt-delivery.zip | AC11 自动校验 |
+| 7.3 交付说明 | src/guide.html（zip 内为 `START-HERE.html`，ASCII 名规避 Win7 解压中文乱码；内容为中文使用说明） | 无头打开断言 |
+| 7.4 README 同步 | docs/ 路径、交付章节、测试计数更新 | 评审 |
+| 7.5 交付 | AC11 全绿 → 提交 → Finder 定位交付包并给出分设备导入指引 | 用户执行 AC6–AC8 |
+
+zip 结构（固定，R22 清单断言的依据）：
+
+```
+qr2txt/
+├── START-HERE.html        ← src/guide.html（中文使用说明）
+├── qr2txt-generator.html  ← dist/（逐字节一致断言）
+├── qr2txt-scanner.html    ← dist/（逐字节一致断言）
+├── docs/                  ← PWA 部署集（index/双端页/manifest/sw/图标）
+└── BUILD-INFO.txt          ← 构建时间 + git 提交 + 协议版本
+```
+
 ---
 
-## 9. 风险与对策
+## 10. 风险与对策
 
 | 风险 | 对策 |
 |---|---|
@@ -609,13 +630,13 @@ async function startCam() {
 | vendor 内联破坏 HTML（`</script>`） | Task 2.1 grep 校验 + build.py 断言 |
 | 协议实现漂移 | 规格即契约：改协议先改 `specs/protocol.md` 并跑全测（Task 1.4 已示范一次） |
 
-## 10. SDD 演进规则
+## 11. SDD 演进规则
 
 1. 行为变更 → 先改 `specs/`，同一提交内带上代码与测试（反 spec-then-forget）；
 2. `specs/protocol.md` §7 不变量是回归测试的固定清单，新不变量必须同步补用例；
 3. 需求增删走 `requirements.md` 的 MUST/SHOULD/MAY 评级，验收表同步增删行。
 
-## 11. 执行方式（计划完成后二选一）
+## 12. 执行方式（计划完成后二选一）
 
 1. **本会话逐任务执行**（推荐）：我按 M1→M5 顺序实现，每任务跑验证再提交，里程碑处汇报；
 2. **独立会话批量执行**：新开会话加载 `skill://executing-plans`，按本计划检查点推进。

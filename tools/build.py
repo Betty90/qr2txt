@@ -2,13 +2,17 @@
 # -*- coding: utf-8 -*-
 """qr2txt 构建：把模板中的占位符替换为内联库，产出
   dist/    纯单文件交付物（离线双击即用，无 PWA 代码）
-  hosting/ PWA 增强版（manifest/service worker/图标/落地页，可整目录上传静态托管）
+  docs/    PWA 部署集（GitHub Pages 选 main 分支 /docs 目录即可启用）
+  deliver/ 传输交付包 qr2txt-delivery.zip（使用说明 + 双端单文件 + docs/ + 交付信息）
 用法：python3 tools/build.py    （Python 3.6+，无第三方依赖）
 """
 import pathlib
 import struct
 import sys
 import zlib
+import subprocess
+import zipfile
+from datetime import datetime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -175,7 +179,7 @@ def build_page(tpl, out, variant):
         inlined.append(marker)
     pwa_tag = "<!--@pwa-->"
     if pwa_tag in html:
-        html = html.replace(pwa_tag, PWA_HEAD if variant == "hosting" else "")
+        html = html.replace(pwa_tag, PWA_HEAD if variant == "docs" else "")
     if "<!--@" in html:
         sys.exit("FATAL: %s 存在未替换的占位符" % tpl)
     need = ["vendor/pako.min.js", "src/protocol.js"]
@@ -195,9 +199,9 @@ def build_page(tpl, out, variant):
 def main():
     build_page("src/generator.template.html", "dist/qr2txt-generator.html", "dist")
     build_page("src/scanner.template.html", "dist/qr2txt-scanner.html", "dist")
-    build_page("src/generator.template.html", "hosting/qr2txt-generator.html", "hosting")
-    build_page("src/scanner.template.html", "hosting/qr2txt-scanner.html", "hosting")
-    h = ROOT / "hosting"
+    build_page("src/generator.template.html", "docs/qr2txt-generator.html", "docs")
+    build_page("src/scanner.template.html", "docs/qr2txt-scanner.html", "docs")
+    h = ROOT / "docs"
     h.mkdir(parents=True, exist_ok=True)
     (h / "manifest.webmanifest").write_text(MANIFEST, encoding="utf-8")
     (h / "sw.js").write_text(SW_JS, encoding="utf-8")
@@ -205,8 +209,64 @@ def main():
     for name, size in (("icon-192.png", 192), ("icon-512.png", 512), ("apple-touch-icon.png", 180)):
         data = icon_png(size)
         (h / name).write_bytes(data)
-        print("built hosting/%-24s %9d bytes" % (name, len(data)))
+        print("built docs/%-26s %9d bytes" % (name, len(data)))
+    package()
     print("OK")
+
+def package():
+    """R20/R22：组装并校验 deliver/qr2txt-delivery.zip。"""
+    deliver = ROOT / "deliver"
+    deliver.mkdir(parents=True, exist_ok=True)
+    zip_path = deliver / "qr2txt-delivery.zip"
+    if zip_path.exists():
+        zip_path.unlink()
+    info = ["qr2txt 交付包",
+            "构建时间: " + datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "协议版本: v1（明文）/ v2（口令加密）",
+            "适用: Windows 7/10/11 · iOS · Android · HarmonyOS"]
+    try:
+        rev = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(ROOT), stderr=subprocess.DEVNULL).decode().strip()
+        info.append("源码提交: " + rev)
+    except Exception:
+        pass
+    entries = [
+        ("src/guide.html", "qr2txt/START-HERE.html"),
+        ("dist/qr2txt-generator.html", "qr2txt/qr2txt-generator.html"),
+        ("dist/qr2txt-scanner.html", "qr2txt/qr2txt-scanner.html"),
+    ]
+    for p in sorted((ROOT / "docs").rglob("*")):
+        if p.is_file():
+            entries.append((str(p.relative_to(ROOT)),
+                            "qr2txt/docs/" + p.relative_to(ROOT / "docs").as_posix()))
+    with zipfile.ZipFile(str(zip_path), "w", zipfile.ZIP_DEFLATED) as z:
+        for src, arc in entries:
+            z.write(str(ROOT / src), arc)
+        z.writestr("qr2txt/BUILD-INFO.txt", "\n".join(info) + "\n")
+    # ---- R22：完整性与固定清单断言 ----
+    with zipfile.ZipFile(str(zip_path)) as z:
+        if z.testzip() is not None:
+            sys.exit("FATAL: zip 校验失败（testzip）")
+        names = set(z.namelist())
+        need = ["qr2txt/START-HERE.html", "qr2txt/qr2txt-generator.html",
+                "qr2txt/qr2txt-scanner.html", "qr2txt/BUILD-INFO.txt",
+                "qr2txt/docs/index.html", "qr2txt/docs/manifest.webmanifest",
+                "qr2txt/docs/sw.js", "qr2txt/docs/icon-192.png",
+                "qr2txt/docs/icon-512.png", "qr2txt/docs/apple-touch-icon.png",
+                "qr2txt/docs/qr2txt-generator.html", "qr2txt/docs/qr2txt-scanner.html"]
+        for n in need:
+            if n not in names:
+                sys.exit("FATAL: zip 缺少 %s" % n)
+        for arc, disk in [("qr2txt/qr2txt-generator.html", "dist/qr2txt-generator.html"),
+                          ("qr2txt/qr2txt-scanner.html", "dist/qr2txt-scanner.html"),
+                          ("qr2txt/docs/qr2txt-generator.html", "docs/qr2txt-generator.html"),
+                          ("qr2txt/docs/qr2txt-scanner.html", "docs/qr2txt-scanner.html")]:
+            if z.read(arc) != (ROOT / disk).read_bytes():
+                sys.exit("FATAL: zip 内 %s 与 %s 不一致" % (arc, disk))
+        count = len(names)
+    print("built deliver/qr2txt-delivery.zip  %9d bytes  (%d files, integrity + manifest OK)"
+          % (zip_path.stat().st_size, count))
 
 if __name__ == "__main__":
     main()

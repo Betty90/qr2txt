@@ -14,7 +14,7 @@
 2. **手机**：把 `dist/qr2txt-scanner.html` 传到手机（AirDrop / 微信收藏 / 数据线）存入本地，浏览器打开 → 「开启相机」对准 PC 屏幕。
 3. 手机自动逐帧收账（进度 n/N，重复扫无影响），收齐震动提示 → 原文展示 → 复制 / 保存 .txt。
 
-> **相机模式需要 HTTPS**：本地打开（file://）时浏览器限制相机。把 `hosting/` 整个目录拖到 GitHub Pages 一次性部署即可（见下文），之后手机访问该网址，还能「添加到主屏幕」当 App 用。
+> **相机模式需要 HTTPS**：本地打开（file://）时浏览器限制相机。把仓库 push 到 GitHub 后在 Settings → Pages 选 main + `/docs` 目录即可（见下文），之后手机访问该网址，还能「添加到主屏幕」当 App 用。
 
 ### 场景 B：异地 / 微信传图（完全离线）
 
@@ -38,13 +38,26 @@
 | AC7 | 鸿蒙（2/3/4 或 NEXT 华为浏览器） | 同上 | □ | |
 | AC8 | PC 轮播 + 手机相机 | 5000 字 ≤ 20 帧，收齐自动合并，CRC ✓ | □ | |
 
-自动化验收（AC1–AC5、AC9–AC10）已在本仓库全绿：`bun tests/protocol.test.mjs`（21/21，含 v2 加密用例）、`bun tests/e2e.test.mjs`（8/8，含加密 QR 往返）、双击 `tests/protocol.test.html` / `tests/e2e.test.html`（各 PASS）、无头浏览器驱动 dist 两端全流程（3000 字乱序+重复注入 → 逐字节还原；加密流含错口令重试 → 正口令还原）。
+自动化验收（AC1–AC5、AC9–AC11）已在本仓库全绿：`bun tests/protocol.test.mjs`（21/21，含 v2 加密用例）、`bun tests/e2e.test.mjs`（8/8，含加密 QR 往返）、双击 `tests/protocol.test.html` / `tests/e2e.test.html`（各 PASS）、交付包 AC11（zip 完整性/固定清单/逐字节一致，build.py 内建断言）、无头浏览器驱动 dist 两端全流程（3000 字乱序+重复注入 → 逐字节还原；加密流含错口令重试 → 正口令还原）。
+
+## 交付包（拷贝即用）
+
+`deliver/qr2txt-delivery.zip` 由 `python3 tools/build.py` 一键产出（zipfile 完整性与固定清单自动校验，条目名全 ASCII 避免 Win7 解压乱码）：
+
+```
+qr2txt/
+├── START-HERE.html        ← 使用说明（浏览器打开：PC 导入 / iPhone 两种安装 / 验收清单）
+├── qr2txt-generator.html  ← 拷到 Windows PC，双击即用
+├── qr2txt-scanner.html    ← AirDrop/微信发到手机，存本地打开
+├── docs/                  ← PWA 部署集（见下节）
+└── BUILD-INFO.txt         ← 构建时间 / 源码提交
+```
 
 ## HTTPS 托管（可选，启用相机 + PWA）
 
-`hosting/` 目录是完整的静态站点（含 PWA manifest、Service Worker 离线缓存、图标、落地页）：
+仓库里的 `docs/` 目录就是完整静态站点（PWA manifest、Service Worker 离线缓存、图标、落地页）：
 
-1. GitHub 建仓 → 把 `hosting/` 内**全部文件**拖入仓库根目录 → Settings → Pages → Branch: main → Save。
+1. 把本仓库 push 到 GitHub → Settings → Pages → Branch: `main`，Folder: `/docs` → Save。
 2. 手机访问 `https://<用户名>.github.io/<仓库名>/`。
 3. iOS Safari：分享 → 添加到主屏幕；Android / Edge / Chrome：菜单 → 安装应用。之后有图标、全屏运行、断网可用。
 4. 页面是纯静态的，解码全部在手机浏览器内完成——**文本不会发到任何服务器**（服务仅是静态文件 CDN）。
@@ -70,10 +83,10 @@
 ## 开发者
 
 ```bash
-python3 tools/build.py        # 重新组装 dist/ 与 hosting/（Python 3.6+）
-bun tests/protocol.test.mjs   # 协议单测 12 条（node 亦可）
-bun tests/e2e.test.mjs        # QR 往返 + 端到端 6 条（node 亦可）
-bun tests/gen_frames.mjs /tmp/qr2txt_e2e 3000   # 生成测试帧图与原文
+python3 tools/build.py        # 一键产出 dist/ + docs/ + deliver/qr2txt-delivery.zip（Python 3.6+）
+bun tests/protocol.test.mjs   # 协议单测 21 条（含 v2 加密；node 亦可）
+bun tests/e2e.test.mjs        # QR 往返 + 端到端 + 加密 8 条（node 亦可）
+bun tests/gen_frames.mjs /tmp/qr2txt_e2e 3000 [密码]   # 生成测试帧图（带密码 = v2 加密帧）
 ```
 
 - 规格三件套在 `specs/`（协议的唯一权威是 `specs/protocol.md`；改协议先改 spec 再改码）。
@@ -84,8 +97,9 @@ bun tests/gen_frames.mjs /tmp/qr2txt_e2e 3000   # 生成测试帧图与原文
 
 ```
 dist/     交付物（生成器 / 扫描器单文件）
-hosting/  PWA 静态站点（可选部署）
-src/      源码（协议库 / 生成端库 / 两端模板）
+docs/     PWA 静态站点（GitHub Pages：main 分支 /docs 目录）
+deliver/  传输交付包 qr2txt-delivery.zip
+src/      源码（协议库 / 生成端库 / 两端模板 / 使用说明）
 vendor/   内联三方库
 tests/    协议单测 + e2e（bun/node/浏览器三形态）
 specs/    SDD 规格三件套        plan/  编码计划

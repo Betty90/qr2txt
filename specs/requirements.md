@@ -1,6 +1,6 @@
 # qr2txt 需求规格（Requirements）
 
-- 版本: v2.0（2026-12-07：增补 §3.4 口令加密）
+- 版本: v2.1（2026-12-07：增补 §3.5 交付包）
 - 状态: Baseline，待用户评审
 - 上游文档: 无（本文件是源头）
 - 下游文档: `specs/protocol.md`、`specs/acceptance.md`、`plan/coding-plan.md`
@@ -57,6 +57,12 @@ PC（Windows 7/10/11）上的一段长文本（数百至数万汉字，UTF-8）�
 - R17 **MUST** 生成端支持可选口令：设置后走协议 v2（PBKDF2-HMAC-SHA256 + AES-256-GCM），帧标记 `v:2`；未设置时与 v1 行为完全一致。
 - R18 **MUST** 扫描端对 v2 批次要求输入口令；错误口令报 `ErrPassword` 并允许重试，绝不输出文本。v1 批次零变化。
 - R19 **MUST** 仅支持 v1 的旧扫描端收到 v2 帧时明确提示版本不匹配（ErrVersion），不静默失败。
+
+### 3.5 交付包（v2.1 增补）
+
+- R20 **MUST** 一条命令（`python3 tools/build.py`）产出全部交付物：`dist/` 双端单文件、`docs/` PWA 部署集（GitHub Pages 选 main 分支 `/docs` 目录即可启用）、`deliver/qr2txt-delivery.zip` 传输包。
+- R21 **MUST** 交付包含《使用说明.html》（浏览器直开、可打印）：Windows PC 导入、iPhone 两种安装路径（本地文件相册模式 / HTTPS PWA 安装到主屏幕）、Android 与鸿蒙用法、真机验收清单。
+- R22 **MUST** zip 内容结构与完整性自动校验（zipfile testzip + 固定清单断言；zip 内双端页面与 `dist/` 产物逐字节一致）。
 
 ## 4. 非目标（v1 明确不做）
 

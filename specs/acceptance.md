@@ -37,6 +37,12 @@
 加密帧经 QR 编码 → 像素 → jsQR 解码 → 收集 → `mergeSecure` → 原文一致；
 篡改密文（保持 base64 合法）后 `mergeSecure` 必败。
 
+### AC11 交付包（tools/build.py 打包段）
+`python3 tools/build.py` 产出 `deliver/qr2txt-delivery.zip`；
+zip 通过 `zipfile` 完整性校验（testzip），内容含固定清单（`START-HERE.html`（使用说明，中文名在 Win7 资源管理器会乱码，故用 ASCII 名）、双端单文件、`docs/` 全套、`BUILD-INFO.txt`），zip 内条目名全部 ASCII；
+zip 内双端页面与对应磁盘产物逐字节一致；START-HERE.html 断网浏览器可打开。
+
+
 ## B. 手工（用户在目标设备执行，checklist 见 README.md）
 
 ### AC6 平台矩阵 · 生成端
@@ -58,7 +64,7 @@ PC 轮播 + 手机相机模式，5000 汉字 ≤ 20 帧，收齐自动合并且 
 | AC4 | ✅ PASS（5000 字乱序+重复+补扫逐字节还原；3000 字无头驱动 dist 两端一致） | 自动 | 2026-12-07 | e2e T-E2E + dist 页面驱动 |
 | AC5 | ✅ PASS（dist 两端 file:// 全流程可用；构建断言/无残留占位符） | 自动 | 2026-12-07 | tools/build.py + 无头浏览器 |
 | AC9 | ✅ PASS 9/9 T-ENC（I6/I7/I8、混批、误用 API、空口令全覆盖；bun/node/Chromium） | 自动 | 2026-12-07 | tests/protocol.test.* |
-| AC10 | ✅ PASS 2/2（加密 QR 往返 + 篡改必败；无头驱动 dist 加密流：错口令重试→正口令逐字节还原） | 自动 | 2026-12-07 | tests/e2e.test.* + dist 页面驱动 |
+| AC11 | ✅ PASS（zip testzip/固定清单/逐字节一致/条目全 ASCII；START-HERE.html 无头可打开） | 自动 | 2026-12-07 | build.py 打包段 |
 | AC6 | | | | |
 | AC7 | | | | |
 | AC8 | | | | |
