@@ -7,9 +7,11 @@ import pakoLib from "../vendor/pako.min.js";
 import jsQR from "../vendor/jsQR.js";
 import QRGEN from "../src/gencode.js";
 
+import SCAN from "../src/scanlib.js";
 globalThis.qrcode = qrcodeLib;
 globalThis.QR2TXT = QR2TXTlib;
 globalThis.pako = pakoLib;
+globalThis.jsQR = jsQR;
 
 const TESTS = [];
 function t(name, fn) { TESTS.push({ name, fn }); }
@@ -133,6 +135,65 @@ t("加密端到端：篡改密文帧 → mergeSecure 必败", async () => {
   const r = await c.mergeSecure(PW);
   eq(r.ok, false, "必须失败");
   if (!["ErrPassword", "ErrBase64"].includes(r.code)) throw new Error("错误码不符: " + r.code);
+});
+
+// ---------- T-PHOTO（AC12：拍照级降质图识别，R23） ----------
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function degradedPhoto(qrData, qrSize, photoW, photoH, qrFrac, seed) {
+  const rnd = mulberry32(seed);
+  const data = new Uint8ClampedArray(photoW * photoH * 4);
+  for (let i = 0; i < photoW * photoH; i++) {
+    const v = 135 + (rnd() * 24 - 12);          // 屏幕四周偏暗灰背景
+    data[i * 4] = v; data[i * 4 + 1] = v; data[i * 4 + 2] = v; data[i * 4 + 3] = 255;
+  }
+  const qw = Math.floor(photoW * qrFrac);
+  const k = qw / qrSize;
+  const ox = (photoW - qw) >> 1, oy = (photoH - qw) >> 1;
+  for (let y = 0; y < qw; y++) for (let x = 0; x < qw; x++) {
+    const sx = Math.min(qrSize - 1, (x / k) | 0), sy = Math.min(qrSize - 1, (y / k) | 0);
+    const si = (sy * qrSize + sx) * 4, di = ((oy + y) * photoW + (ox + x)) * 4;
+    data[di] = qrData[si]; data[di + 1] = qrData[si + 1]; data[di + 2] = qrData[si + 2];
+  }
+  // 3×3 盒式轻模糊（失焦）+ ±12 噪声
+  const src = data.slice();
+  for (let y = 0; y < photoH; y++) for (let x = 0; x < photoW; x++) {
+    let R = 0, G = 0, B = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const yy = y + dy, xx = x + dx;
+      if (yy < 0 || yy >= photoH || xx < 0 || xx >= photoW) continue;
+      const o = (yy * photoW + xx) * 4;
+      R += src[o]; G += src[o + 1]; B += src[o + 2]; n++;
+    }
+    const o = (y * photoW + x) * 4;
+    data[o] = R / n; data[o + 1] = G / n; data[o + 2] = B / n;
+  }
+  for (let i = 0; i < data.length; i += 4) {
+    const d = rnd() * 24 - 12;
+    data[i] += d; data[i + 1] += d; data[i + 2] += d;
+  }
+  return { data: data, w: photoW, h: photoH };
+}
+
+t("T-PHOTO：QR 占 40% 宽模拟拍照 → SCAN 解码 == 原帧，旧单尺度失败（对照）", () => {
+  const F = QRGEN.buildFrames(variedCJK(500));
+  const qr = qrToRGBA(F.qrs[0], 8, 4);
+  const ph = degradedPhoto(qr.data, qr.size, 3024, 4032, 0.40, 7);
+  const oldPx = SCAN.areaDownscale(ph.data, ph.w, ph.h, 1600);
+  eq(SCAN.decodeAt(oldPx.data, oldPx.w, oldPx.h), null, "旧管线（降 1600 无增强）应失败");
+  eq(SCAN.decodeImageData(ph.data, ph.w, ph.h), F.frames[0], "多尺度+增强解码出原帧");
+});
+t("T-PHOTO：QR 占 22% 宽模拟拍照 → SCAN 解码 == 原帧", () => {
+  const F = QRGEN.buildFrames(variedCJK(500));
+  const qr = qrToRGBA(F.qrs[0], 8, 4);
+  const ph = degradedPhoto(qr.data, qr.size, 3024, 4032, 0.22, 42);
+  eq(SCAN.decodeImageData(ph.data, ph.w, ph.h), F.frames[0], "多尺度+增强解码出原帧");
 });
 
 // ---------- 运行器 ----------

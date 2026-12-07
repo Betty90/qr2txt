@@ -1,6 +1,6 @@
 # qr2txt 需求规格（Requirements）
 
-- 版本: v2.1（2026-12-07：增补 §3.5 交付包）
+- 版本: v2.2（2026-12-07：增补 §3.6 相册拍照识别鲁棒性，源自真机缺陷报告）
 - 状态: Baseline，待用户评审
 - 上游文档: 无（本文件是源头）
 - 下游文档: `specs/protocol.md`、`specs/acceptance.md`、`plan/coding-plan.md`
@@ -63,6 +63,12 @@ PC（Windows 7/10/11）上的一段长文本（数百至数万汉字，UTF-8）�
 - R20 **MUST** 一条命令（`python3 tools/build.py`）产出全部交付物：`dist/` 双端单文件、`docs/` PWA 部署集（GitHub Pages 选 main 分支 `/docs` 目录即可启用）、`deliver/qr2txt-delivery.zip` 传输包。
 - R21 **MUST** 交付包含《使用说明.html》（浏览器直开、可打印）：Windows PC 导入、iPhone 两种安装路径（本地文件相册模式 / HTTPS PWA 安装到主屏幕）、Android 与鸿蒙用法、真机验收清单。
 - R22 **MUST** zip 内容结构与完整性自动校验（zipfile testzip + 固定清单断言；zip 内双端页面与 `dist/` 产物逐字节一致）。
+
+### 3.6 相册识别鲁棒性（v2.2 增补）
+
+- R23 **MUST** 相册/拍照图片解码采用多尺度管线：候选长边 3200/2400/1800/1300/900，逐档均值降采样 + 灰度 2%~98% 分位拉伸后送 jsQR，任一档成功即返回。依据受控实验（tests/photo_sim2.mjs）：12MP 拍照、二维码占宽 22%/40%/55% 三场景 × 3 种子共 9 例，旧"一律降 1600"失败 6 例，新管线 9/9 通过。
+- R24 **MUST** 相册批量识别提供逐文件状态反馈（已入账 / 未识别 / 重复忽略），不再只依赖瞬时 toast。
+- R25 **MUST** 在微信内置浏览器（UA 含 MicroMessenger）打开时显示"请用 Safari/系统浏览器打开"提示条；相机不可用的提示文案给出已部署在线版地址。
 
 ## 4. 非目标（v1 明确不做）
 

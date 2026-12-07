@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qr2txt 使用说明</title>
+<style>
+  :root { --ink:#1a1c2e; --bg:#fff; --acc:#0e6efc; --line:#e2e4ee; --ok:#0a7d28; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+         color: var(--ink); background: var(--bg); margin: 0; padding: 24px 16px 60px; line-height: 1.75; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .lead { color: #55607a; margin-top: 0; }
+  h2 { font-size: 19px; border-left: 5px solid var(--acc); padding-left: 10px; margin-top: 34px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; }
+  th { background: #f4f6fb; }
+  code { font-family: Menlo, Consolas, monospace; background: #f4f6fb; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+  .step { background: #f8f9fd; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 10px 0; }
+  .step b.no { color: var(--acc); }
+  .tip { font-size: 13px; color: #66708a; }
+  .warn { background: #fff7e8; border: 1px solid #f3d9a6; border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+  .ok { color: var(--ok); font-weight: 600; }
+  ul { padding-left: 22px; } li { margin: 4px 0; }
+  footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; color: #8892ac; }
+  @media print { body { padding: 0; } .step, .warn { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>qr2txt · 使用说明</h1>
+<p class="lead">把 PC 上的长文本变成多张二维码，手机扫码自动合并还原。<b>零安装 · 可离线 · 可选口令加密</b>。适用：Windows 7/10/11 · iPhone · Android · 鸿蒙（含 NEXT）。</p>
+
+<h2>包内文件</h2>
+<table>
+<tr><th>文件</th><th>给谁用</th><th>说明</th></tr>
+<tr><td><code>qr2txt-generator.html</code></td><td>Windows PC</td><td>生成器：文本 → 二维码帧，双击即用</td></tr>
+<tr><td><code>qr2txt-scanner.html</code></td><td>手机</td><td>扫描器：相机 / 相册扫码 → 还原文本</td></tr>
+<tr><td><code>docs/</code>（整个文件夹）</td><td>部署用</td><td>PWA 网站包，上传 GitHub 后启用（可选）</td></tr>
+<tr><td><code>交付信息.txt</code></td><td>—</td><td>构建时间、源码版本</td></tr>
+</table>
+
+<h2>① 导入 Windows PC</h2>
+<div class="step">
+<span class="no"><b>1.</b></span> 把 <code>qr2txt-generator.html</code> 拷到 PC（U 盘 / 微信文件传输 / 网盘均可）。
+<span class="no"><b>2.</b></span> 双击打开——Win10/11 用自带 Edge，Win7 需 Chrome 109 或 Firefox ESR 115。
+<span class="no"><b>3.</b></span> 粘贴文本 →（可选）填密码 → 点「生成二维码」→ 自动全屏轮播，手机对屏扫描即可。
+</div>
+<p class="tip">无需安装任何软件；断网完全可用；文本不出这台电脑。</p>
+
+<h2>② 安装到 iPhone</h2>
+<div class="step">
+<b>方式一：本地文件（立即可用，相册模式）</b>
+<span class="no"><b>1.</b></span> 在 Mac/PC 上把 <code>qr2txt-scanner.html</code> 通过 <b>AirDrop</b>（或微信/网盘）发到 iPhone。
+<span class="no"><b>2.</b></span> 收到后选「存储到“文件”」→ 存到「我的 iPhone」任意位置。
+<span class="no"><b>3.</b></span> 打开「文件」App → 点开该文件 → 页面即运行。<b>相册批量识别</b>完全可用。
+</div>
+<div class="warn">本地文件方式下<b>相机不可用</b>（iOS 对本地网页不开放摄像头），用「方式二」部署后即可用相机实时扫。</div>
+<div class="step">
+<b>方式二：HTTPS 部署（完整体验：相机 + 装成 App）</b>
+<span class="no"><b>1.</b></span> 在 GitHub 新建空仓库（如 <code>qr2txt</code>），把本工程 push 上去（<code>git remote add origin … && git push -u origin main</code>）。
+<span class="no"><b>2.</b></span> 仓库 <b>Settings → Pages</b> → Branch 选 <code>main</code>、Folder 选 <code>/docs</code> → Save，等 1–2 分钟。
+<span class="no"><b>3.</b></span> iPhone 用 Safari 打开 <code>https://&lt;用户名&gt;.github.io/qr2txt/</code>。
+<span class="no"><b>4.</b></span> Safari 底部分享按钮 → <b>「添加到主屏幕」</b>→ 之后桌面图标点开、全屏运行、断网可用（首次访问后缓存）。
+</div>
+<p class="tip">页面是纯静态的，解码在手机本地完成——文本不会发到任何服务器。</p>
+
+<h2>③ Android / 鸿蒙</h2>
+<div class="step">把 <code>qr2txt-scanner.html</code> 存入手机 → 文件管理器里用浏览器（Chrome / 华为浏览器）打开 → 相册模式可用；或按方式二部署后，浏览器菜单选「安装应用」。</div>
+
+<h2>日常使用（三步）</h2>
+<div class="step">
+<b>PC</b>：粘贴文本 → 生成 → 全屏播放（可调速度 / 步进 / 跳转重播）；
+<b>手机</b>：对准屏幕自动逐帧收集（进度 n/N，重复扫无影响，乱序漏扫都能补）；
+收齐自动合并 → <b>复制全文 / 保存 .txt</b>。5,000 字约 10 帧、十几秒扫完。
+</div>
+<p class="tip">异地场景：PC「导出全部 PNG」→ 微信<b>发原图</b>或打印 → 对方存相册 → 扫描器多选识别。缺帧时手机会列出编号，回 PC「跳转」重播该帧补扫。</p>
+
+<h2>口令加密（v2）</h2>
+<div class="step">生成器密码框<b>留空 = 明文</b>（任何人扫码可读）；<b>填写口令 = 加密帧</b>（AES-256-GCM），扫码方需输入相同口令才能还原，错口令可无限重试、绝不输出半文。口令请另行告知对方（电话/口头），二维码里不携带口令。</div>
+
+<h2>真机验收清单</h2>
+<table>
+<tr><th>#</th><th>设备 / 浏览器</th><th>操作</th><th>结果</th></tr>
+<tr><td>1</td><td>Win10/11 + Edge</td><td>双击生成器，粘贴 5000 字生成轮播</td><td>□</td></tr>
+<tr><td>2</td><td>Win7 + Chrome 109 / Firefox ESR</td><td>同上</td><td>□</td></tr>
+<tr><td>3</td><td>iPhone + Safari（本地文件）</td><td>扫描器相册模式：选 5–10 张帧图 → 还原</td><td>□</td></tr>
+<tr><td>4</td><td>iPhone + Safari（HTTPS）</td><td>相机对屏实测 5000 字 ≤ 20 帧，收齐自动合并</td><td>□</td></tr>
+<tr><td>5</td><td>iPhone 主屏幕图标</td><td>添加到主屏幕 → 图标启动 → 断网仍可用</td><td>□</td></tr>
+<tr><td>6</td><td>Android Chrome / 鸿蒙浏览器</td><td>相册模式 + （HTTPS 下）相机模式</td><td>□</td></tr>
+<tr><td>7</td><td>加密流</td><td>设密码生成 → 手机错口令一次 → 正口令还原</td><td>□</td></tr>
+</table>
+<p class="tip">结果回填工程内 <code>specs/acceptance.md</code> 状态表即完成正式验收。</p>
+
+<h2>常见问题</h2>
+<ul>
+<li><b>iPhone 本地打开没有相机按钮</b>：正常（本地网页无相机权限），用相册模式或按方式二部署。</li>
+<li><b>微信收图识别失败</b>：发图务必勾选「原图」；截图直接保存亦可。</li>
+<li><b>导出多张 PNG 只下载一张</b>：浏览器首次询问「允许下载多个文件」，点允许。</li>
+<li><b>打印识别率低</b>：每页 ≤ 2 帧、图间留 ≥ 8mm、避免反光。</li>
+<li><b>忘了密码</b>：无法找回（AES-GCM 无后门），重新生成一批即可。</li>
+</ul>
+
+<footer>
+qr2txt · 协议 v1（明文）/ v2（口令加密 PBKDF2+AES-GCM）· 规格与源码见仓库 specs/ ·
+自动化验收：协议 21 用例 + 端到端 8 用例 + 交付包完整性校验，三运行时全绿。
+</footer>
+</div>
+</body>
+</html>

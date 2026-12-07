@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qr2txt · 长文本二维码传输</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0e6efc">
+<style>
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: #f4f5fa; color: #1a1c2e; margin: 0; padding: 32px 16px; }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 26px; }
+  p.lead { color: #66708a; line-height: 1.7; }
+  a.card { display: block; background: #fff; border: 1px solid #e2e4ee; border-radius: 14px;
+           padding: 20px; margin: 14px 0; text-decoration: none; color: inherit; }
+  a.card b { display: block; font-size: 18px; color: #0e6efc; margin-bottom: 6px; }
+  a.card span { color: #66708a; font-size: 14px; }
+  .tip { font-size: 13px; color: #8892ac; line-height: 1.7; }
+</style>
+<script>if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}</script>
+</head>
+<body>
+<div class="wrap">
+  <h1>qr2txt</h1>
+  <p class="lead">PC 生成多张二维码 → 手机扫码合并还原长文本。<br>
+  纯静态页面、首次访问后离线可用、文本不出设备。</p>
+  <a class="card" href="qr2txt-generator.html"><b>生成器 · PC 端</b>
+    <span>粘贴文本 → 自适应分帧 → 全屏轮播 / 导出 PNG</span></a>
+  <a class="card" href="qr2txt-scanner.html"><b>扫描器 · 手机端</b>
+    <span>相机实时扫 / 相册批量识别 → 自动合并还原 → 复制 / 保存</span></a>
+  <p class="tip">「安装」：iOS Safari 分享 → 添加到主屏幕；Android/Edge/Chrome 菜单 → 安装应用。</p>
+</div>
+</body>
+</html>

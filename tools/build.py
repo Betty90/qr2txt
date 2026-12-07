@@ -22,6 +22,7 @@ INLINE = [
     "vendor/jsQR.js",
     "src/protocol.js",
     "src/gencode.js",
+    "src/scanlib.js",
 ]
 
 PWA_HEAD = """<link rel="manifest" href="manifest.webmanifest">
@@ -186,7 +187,7 @@ def build_page(tpl, out, variant):
     if "generator" in tpl:
         need += ["vendor/qrcode-generator.js", "src/gencode.js"]
     if "scanner" in tpl:
-        need += ["vendor/jsQR.js"]
+        need += ["vendor/jsQR.js", "src/scanlib.js"]
     for m in need:
         if html.count("/* === inlined: %s === */" % m) != 1:
             sys.exit("FATAL: %s 中 %s 必须恰好内联一次（实际 %d 次）"

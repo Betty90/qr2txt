@@ -50,6 +50,7 @@
 <!--@vendor/pako.min.js-->
 <!--@vendor/jsQR.js-->
 <!--@src/protocol.js-->
+<!--@src/scanlib.js-->
 <!--@pwa-->
 </head>
 <body>
@@ -58,11 +59,16 @@
 </header>
 <main>
   <div id="errBox"></div>
+  <div id="wxTip" style="display:none; background:#fff7e8; border:1px solid #f3d9a6; border-radius:10px; padding:12px; font-size:14px; line-height:1.7; margin-bottom:14px">
+    当前在<b>微信内置浏览器</b>中打开：选图、相机可能受限。请点右上角「…」→
+    <b>在 Safari 中打开</b>（iOS）或用系统浏览器打开本页后再操作。
+  </div>
 
   <div class="card">
     <h2>方式一：相册批量识别（离线可用）</h2>
     <label class="big">＋ 选择二维码图片（可多选）<input type="file" id="album" accept="image/*" multiple></label>
     <span id="albumStat"></span>
+    <div id="fileStat" style="font-size:13px; line-height:1.9; margin-top:8px; word-break:break-all"></div>
     <p class="hint">适合微信收图/截图场景：把帧图存入相册后一次性多选。识别顺序无关，重复选图无影响。</p>
   </div>
 
@@ -73,7 +79,7 @@
       <button id="btnCamStop" class="sec" style="display:none">停止</button>
     </div>
     <div id="camWrap"><video id="cam" playsinline muted></video></div>
-    <p class="hint" id="camHint">对准 PC 屏幕上轮播的二维码，自动逐帧收账；收齐自动停止并合并。<b>本地打开（file://）时浏览器不开放相机，需 HTTPS 托管后使用。</b></p>
+    <p class="hint" id="camHint">对准 PC 屏幕上轮播的二维码，自动逐帧收账；收齐自动停止并合并。<b>本地打开（file://）时浏览器不开放相机</b>——请访问在线版 <b>https://betty90.github.io/qr2txt/</b>（已部署；或自行托管 docs/ 目录到任意 HTTPS）。</p>
   </div>
 
   <div class="card" id="progBox">
@@ -127,18 +133,19 @@
     toastTimer = setTimeout(function () { t.style.display = "none"; }, 2600);
   }
 
-  // ---------- 统一收帧入口（相机/相册共用） ----------
+  // ---------- 统一收帧入口（相机/相册共用；返回 add 结果或 null 供状态显示） ----------
   function onFrame(text, src) {
-    if (done) return;
+    if (done) return null;
     var st;
     try { st = collector.add(text); }
     catch (e) {
       toast((e.code ? e.code + "：" : "") + e.message + (src ? "（" + src + "）" : ""), true);
-      return;
+      if (src) fileStat(src, "❌ " + (e.code || "错误"));
+      return null;
     }
-    if (st.duplicate && src) toast("重复帧，已忽略：" + src);
     updateProgress();
     if (st.complete) finish();
+    return st;
   }
 
   function updateProgress() {
@@ -235,6 +242,11 @@
     } catch (e) {}
   }
 
+  // ---------- R25：微信内置浏览器提示 ----------
+  if (/MicroMessenger/i.test(navigator.userAgent)) {
+    $("wxTip").style.display = "block";
+  }
+
   // ---------- 方式一：相册批量（US3 / R8） ----------
   $("album").addEventListener("change", function () {
     var files = Array.prototype.slice.call(this.files || []);
@@ -244,10 +256,21 @@
     var chain = Promise.resolve();
     files.forEach(function (f, idx) {
       chain = chain.then(function () { return scanFile(f); })
-        .catch(function (e) { toast("第 " + (idx + 1) + " 张：" + (e.message || e), true); });
+        .catch(function (e) {
+          toast("第 " + (idx + 1) + " 张：" + (e.message || e), true);
+          fileStat(f.name, "❌ " + (e.message || e));
+        });
     });
     chain.then(function () { $("albumStat").textContent = ""; });
   });
+
+  function fileStat(name, line) {           // R24：逐文件状态，保留最近 12 条
+    var box = $("fileStat");
+    var div = document.createElement("div");
+    div.textContent = name + " —— " + line;
+    box.appendChild(div);
+    while (box.childNodes.length > 12) box.removeChild(box.firstChild);
+  }
 
   function loadImage(url) {
     return new Promise(function (res, rej) {
@@ -262,14 +285,18 @@
     var url = URL.createObjectURL(f);
     return loadImage(url).then(function (img) {
       var w = img.naturalWidth, h = img.naturalHeight;
-      var k = Math.min(1, 1600 / Math.max(w, h));      // 大图降采样提速
+      var k = Math.min(1, 4096 / Math.max(w, h));     // 画布上限（大图内存安全）
       c.width = Math.max(1, Math.round(w * k));
       c.height = Math.max(1, Math.round(h * k));
       cctx.drawImage(img, 0, 0, c.width, c.height);
       var d = cctx.getImageData(0, 0, c.width, c.height);
-      var r = jsQR(d.data, c.width, c.height);          // 相册默认 attemptBoth：兼容深色模式反色截图
-      if (r && r.data) onFrame(r.data, f.name);
-      else toast("未识别到二维码：" + f.name, true);
+      var text = SCAN.decodeImageData(d.data, c.width, c.height);   // R23 多尺度+增强
+      if (text) {
+        var st = onFrame(text, f.name);
+        if (st) fileStat(f.name, st.duplicate ? "↩ 重复帧，已忽略" : "✅ 已入账 " + st.have + "/" + st.n);
+      } else {
+        fileStat(f.name, "❌ 未识别到二维码（拍照请让码占画面 1/3 以上、正对、避免反光）");
+      }
     }).finally(function () { URL.revokeObjectURL(url); });
   }
 
@@ -370,6 +397,7 @@
     collector = new QR2TXT.Collector();
     done = false;
     lastData = null;
+    $("fileStat").textContent = "";
     $("resultWrap").style.display = "none";
     $("pwdCard").style.display = "none";
     $("errBox").style.display = "none";
