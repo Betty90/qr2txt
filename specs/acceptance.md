@@ -1,0 +1,54 @@
+# qr2txt 验收标准（Acceptance Criteria）
+
+- 版本: v1.0
+- 状态: Baseline
+- 原则：每条标准对应一个可执行测试或一段明确的手工步骤；**全部通过才算交付**。自动化条目在本仓库跑，手工条目由用户在目标设备执行并回填状态表。
+
+## A. 自动化（仓库内执行）
+
+### AC1 协议往返（`tests/protocol.test.mjs` + `tests/protocol.test.html`，用例组 T-RT）
+给定 0、1、10、500、10000 汉字、含 emoji 与中英混排的文本；
+当 `frame()` → 逐帧 `Collector.add`（乱序 + 重复）→ `merge()`；
+则 `text` 逐字节等于原文。（空文本按规范报 `ErrEmptyText`，属正向用例）
+
+### AC2 缺帧与错误（用例组 T-ERR）
+- 缺帧：complete=false、missing 精确；未收齐 `merge()` → `ErrIncomplete`；
+- 篡改：AC1 流程中改坏一帧 `d` 的一个字符 → merge 失败且错误码 ∈ {ErrBase64, ErrCorrupt, ErrChecksum}；
+- 非法输入：非 JSON / `v≠1` / 字段缺失 / n、gc 帧间不一致 → 对应错误码。
+
+### AC3 QR 往返（`tests/e2e.test.html`，用例组 T-QR）
+每帧 `encodeText` → canvas 渲染 → jsQR 解码，内容与原帧串完全相等；
+生成端实际选择的 QR 版本 ≤ 25。
+
+### AC4 端到端（`tests/e2e.test.html`，用例组 T-E2E）
+5000 汉字：生成端产帧 → 模拟扫描（jsQR 逐帧、乱序、其中一帧重复）→ Collector → merge → 原文一致；
+帧数 `n == ceil(len(comp)/chunk)` 且 ≤ 9999。
+
+### AC5 构建产物（`tools/build.py`）
+构建产出 `dist/qr2txt-generator.html`、`dist/qr2txt-scanner.html`；
+两产物在断网浏览器中可完成各自主流程（生成端产帧、扫描端相册模式合并 AC4 的帧图）；
+产物内无残留占位符，vendor 三库与 protocol.js 各内联恰好一次。
+
+## B. 手工（用户在目标设备执行，checklist 见 README.md）
+
+### AC6 平台矩阵 · 生成端
+Win7（Chrome 109 或 Firefox ESR 115）、Win10、Win11（Edge、Chrome）打开 `dist/qr2txt-generator.html`，US1 全流程可用。
+
+### AC7 平台矩阵 · 扫描端
+iOS Safari（本地文件 + HTTPS 托管各测一次）、Android Chrome、HarmonyOS（2/3/4 或 NEXT 华为浏览器）打开 `dist/qr2txt-scanner.html`，US3 相册模式全流程可用；HTTPS 下 US2 相机模式可用。
+
+### AC8 屏对屏实测
+PC 轮播 + 手机相机模式，5000 汉字 ≤ 20 帧，收齐自动合并且 CRC 通过。
+
+## C. 状态记录表（验收时回填）
+
+| AC | 结果 | 设备 / 浏览器 | 日期 | 备注 |
+|---|---|---|---|---|
+| AC1 | | 自动 | | |
+| AC2 | | 自动 | | |
+| AC3 | | 自动 | | |
+| AC4 | | 自动 | | |
+| AC5 | | 自动 | | |
+| AC6 | | | | |
+| AC7 | | | | |
+| AC8 | | | | |
