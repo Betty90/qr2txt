@@ -1,0 +1,94 @@
+/*!
+ * qr2txt 生成端核心 —— 分帧编排 + QR 编码 + 画布渲染。
+ * 依赖（全局，加载顺序：pako → qrcode-generator → protocol.js → 本文件）：
+ *   QR2TXT  —— src/protocol.js（协议 v1）
+ *   qrcode  —— vendor/qrcode-generator.js（kazuhikoarase, MIT）
+ * UMD：浏览器全局 QRGEN / CommonJS module.exports。
+ * generator.template.html 与 tests/e2e.test.mjs 共用本实现（单一事实源）。
+ */
+(function (root, factory) {
+  const mod = factory();
+  if (typeof module !== "undefined" && module.exports) module.exports = mod;
+  root.QRGEN = mod;
+})(typeof self !== "undefined" ? self : globalThis, function () {
+  "use strict";
+
+  let inited = false;
+
+  function rootQrcode() {
+    const q = (typeof qrcode !== "undefined") ? qrcode
+      : (typeof globalThis !== "undefined" && globalThis.qrcode);
+    if (!q) throw new Error("qrcode-generator 未加载");
+    return q;
+  }
+  function rootProtocol() {
+    const p = (typeof QR2TXT !== "undefined") ? QR2TXT
+      : (typeof globalThis !== "undefined" && globalThis.QR2TXT);
+    if (!p) throw new Error("protocol.js (QR2TXT) 未加载");
+    return p;
+  }
+  function init() {   // 一次性：默认 stringToBytes 按 charCode 截断，中文必须切 UTF-8 版
+    if (inited) return;
+    rootQrcode().stringToBytes = rootQrcode().stringToBytesFuncs["UTF-8"];
+    inited = true;
+  }
+
+  /** 从 v1 递增试到 maxVersion，返回 {qr, version}；全部溢出则抛错。 */
+  function makeQR(text, maxVersion) {
+    init();
+    const q = rootQrcode();
+    for (let t = 1; t <= maxVersion; t++) {
+      try {
+        const qr = q(t, "L");          // ECC L：容量优先（R4/spec §2）
+        qr.addData(text, "Byte");
+        qr.make();
+        return { qr: qr, version: t };
+      } catch (e) { /* "code length overflow" → 试下一版本 */ }
+    }
+    throw new Error("帧内容超出 QR v" + maxVersion + " 容量");
+  }
+
+  /**
+   * R4 自适应分片：协议分帧 → 逐帧 QR 编码；任一帧超 maxVersion 则 chunk 减半重切。
+   * 返回 {frames, n, gc, chunk, qrs, versions, maxVersion}。
+   * 协议层错误（ErrEmptyText/ErrTooMany 等）直接向上抛，不触发重切。
+   */
+  function buildFrames(text, opts) {
+    opts = opts || {};
+    const maxVersion = opts.maxVersion || 25;
+    const protocol = rootProtocol();
+    let chunk = opts.chunk || 800;
+    let F = protocol.frame(text, { chunk: chunk });
+    for (;;) {
+      try {
+        const made = F.frames.map(s => makeQR(s, maxVersion));
+        return Object.assign({}, F, {
+          qrs: made.map(m => m.qr),
+          versions: made.map(m => m.version),
+          maxVersion: maxVersion,
+        });
+      } catch (e) {
+        if (chunk <= 50) throw new Error("分片过密：文本无法在 v" + maxVersion + " 内编码");
+        chunk = Math.floor(chunk / 2);
+        F = protocol.frame(text, { chunk: chunk });
+      }
+    }
+  }
+
+  /** QR 矩阵渲染到 canvas；border 为静区模块数（QR 规范 ≥4）。 */
+  function drawQR(qr, canvas, scale, border) {
+    const n = qr.getModuleCount();
+    scale = scale || 6;
+    border = border === undefined ? 4 : border;
+    canvas.width = canvas.height = (n + border * 2) * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#000000";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
+      if (qr.isDark(r, c))
+        ctx.fillRect((border + r) * scale, (border + c) * scale, scale, scale);
+  }
+
+  return { init: init, makeQR: makeQR, buildFrames: buildFrames, drawQR: drawQR };
+});

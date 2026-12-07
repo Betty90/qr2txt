@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>qr2txt 生成器 · PC 端（离线）</title>
+<style>
+  :root { --ink:#1a1c2e; --bg:#f4f5fa; --acc:#0e6efc; --line:#e2e4ee; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+         background: var(--bg); color: var(--ink); margin: 0; }
+  header { padding: 12px 20px; background: #fff; border-bottom: 1px solid var(--line);
+           display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  .tag { font-size: 12px; color: #fff; background: var(--acc); border-radius: 4px; padding: 2px 8px; }
+  .sub { font-size: 13px; color: #66708a; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px; }
+  #txt { width: 100%; height: 190px; font-size: 14px; line-height: 1.6; padding: 10px;
+         border: 1px solid #ccd1e0; border-radius: 8px; resize: vertical; font-family: inherit; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+  button { padding: 10px 20px; font-size: 15px; border: 0; border-radius: 8px;
+           background: var(--acc); color: #fff; cursor: pointer; }
+  button.sec { background: #eef0f7; color: var(--ink); }
+  button:disabled { opacity: .45; cursor: default; }
+  #stats { font-size: 13px; color: #55607a; font-family: Menlo, Consolas, monospace; }
+  #genErr { color: #c00017; font-weight: 600; font-size: 14px; min-height: 18px; }
+  #player { display: none; }
+  #stageBox { text-align: center; background: #fff; border: 1px solid var(--line);
+              border-radius: 12px; padding: 18px; }
+  #stage { max-width: 100%; height: auto; }
+  #badge { font-size: 36px; font-weight: 700; font-family: Menlo, Consolas, monospace; }
+  #gcInfo { font-size: 12px; color: #8892ac; font-family: Menlo, Consolas, monospace; }
+  #hint { font-size: 13px; color: #66708a; margin-top: 10px; line-height: 1.7; text-align: left; }
+  input[type=number] { width: 84px; padding: 8px; border: 1px solid #ccd1e0; border-radius: 6px; }
+  label.file { padding: 10px 16px; background: #eef0f7; border-radius: 8px; cursor: pointer; font-size: 14px; }
+  label.file input { display: none; }
+</style>
+<!--@vendor/pako.min.js-->
+<!--@vendor/qrcode-generator.js-->
+<!--@src/protocol.js-->
+<!--@src/gencode.js-->
+</head>
+<body>
+<header>
+  <h1>qr2txt 生成器</h1><span class="tag">PC 端 · 离线 · Win7/10/11</span>
+  <span class="sub">长文本 → 多张二维码，手机端扫码合并还原原文</span>
+</header>
+<main>
+  <section id="inputPane">
+    <textarea id="txt" placeholder="粘贴或输入要传输的文本（中文、英文、emoji 均可）……"></textarea>
+    <div class="row">
+      <button id="btnGen">生成二维码</button>
+      <label class="file">导入 .txt<input type="file" id="file" accept=".txt,text/plain"></label>
+      <span id="stats"></span>
+    </div>
+    <div id="genErr"></div>
+  </section>
+
+  <section id="player">
+    <div id="stageBox">
+      <div id="badge">–/–</div>
+      <canvas id="stage" width="10" height="10"></canvas>
+      <div id="gcInfo"></div>
+      <div class="row" style="justify-content:center">
+        <button id="btnPrev" class="sec">◀ 上一帧</button>
+        <button id="btnPlay">▶ 播放</button>
+        <button id="btnNext" class="sec">下一帧 ▶</button>
+        <span>跳转 <input type="number" id="frameNo" min="1" value="1">
+          <button id="btnGo" class="sec">重播该帧</button></span>
+      </div>
+      <div class="row" style="justify-content:center">
+        <span>帧间隔
+          <input type="range" id="speed" min="500" max="2000" step="100" value="800">
+          <span id="speedVal">800ms</span>
+        </span>
+        <button id="btnFull" class="sec">全屏</button>
+        <button id="btnExport" class="sec">导出全部 PNG</button>
+        <button id="btnBack" class="sec">← 重新编辑</button>
+      </div>
+      <div id="hint">
+        用手机打开 <b>qr2txt-scanner.html</b> 对准屏幕：轮播自动换帧，扫过的帧自动去重，乱序、漏扫都能补。
+        若手机提示缺某几帧，在上方「跳转」框输入编号重播该帧即可。全屏模式下扫码效果最佳。
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+  var F = null;            // buildFrames 结果
+  var cur = 0, timer = null, playing = false;
+  function $(id) { return document.getElementById(id); }
+
+  // ---------- 输入 ----------
+  $("file").addEventListener("change", function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () { $("txt").value = rd.result; };
+    rd.readAsText(f, "utf-8");
+  });
+
+  $("btnGen").addEventListener("click", function () {
+    $("genErr").textContent = "";
+    try {
+      var t0 = Date.now();
+      F = QRGEN.buildFrames($("txt").value);
+      var dt = Date.now() - t0;
+      var maxV = Math.max.apply(null, F.versions);
+      $("inputPane").style.display = "none";
+      $("player").style.display = "block";
+      $("stats").textContent = F.n + " 帧 · QR v" + maxV + " · CRC " + F.gc + " · 生成 " + dt + "ms";
+      show(0);
+      play();               // 生成后直接进入轮播（US1）
+    } catch (e) {
+      $("genErr").textContent = (e && e.message) ? (e.code ? e.code + "：" + e.message : e.message) : String(e);
+    }
+  });
+
+  // ---------- 展示 ----------
+  function show(i) {
+    cur = ((i % F.n) + F.n) % F.n;
+    QRGEN.drawQR(F.qrs[cur], $("stage"), 8, 4);
+    $("badge").textContent = (cur + 1) + "/" + F.n;
+    $("frameNo").value = cur + 1;
+    $("gcInfo").textContent = "CRC32 " + F.gc + " · 帧序号 i=" + cur + " / n=" + F.n +
+      " · 每帧自描述，乱序扫描无影响";
+  }
+
+  // ---------- 轮播 ----------
+  function play() {
+    if (playing) return;
+    playing = true;
+    $("btnPlay").textContent = "⏸ 暂停";
+    timer = setInterval(function () { show(cur + 1); }, parseInt($("speed").value, 10));
+  }
+  function pause() {
+    if (!playing) return;
+    playing = false;
+    $("btnPlay").textContent = "▶ 播放";
+    clearInterval(timer);
+    timer = null;
+  }
+  $("btnPlay").addEventListener("click", function () { playing ? pause() : play(); });
+  $("btnPrev").addEventListener("click", function () { pause(); show(cur - 1); });
+  $("btnNext").addEventListener("click", function () { pause(); show(cur + 1); });
+  $("btnGo").addEventListener("click", function () {
+    var v = parseInt($("frameNo").value, 10);
+    if (v >= 1 && v <= F.n) { pause(); show(v - 1); }      // US4：重播指定帧
+  });
+  $("speed").addEventListener("input", function () {
+    $("speedVal").textContent = this.value + "ms";
+    if (playing) {
+      clearInterval(timer);
+      timer = setInterval(function () { show(cur + 1); }, parseInt(this.value, 10));
+    }
+  });
+
+  // ---------- 全屏 ----------
+  $("btnFull").addEventListener("click", function () {
+    if (document.fullscreenElement) { document.exitFullscreen(); }
+    else if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen();
+    }
+  });
+
+  // ---------- 导出 PNG（R5） ----------
+  $("btnExport").addEventListener("click", function () {
+    pause();
+    var i = 0;
+    function next() {
+      if (i >= F.n) return;
+      var c = document.createElement("canvas");
+      QRGEN.drawQR(F.qrs[i], c, 12, 4);                   // 导出用高分辨率
+      c.toBlob(function (blob) {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "qr2txt-" + (i + 1) + "-of-" + F.n + ".png";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+        i++;
+        next();
+      }, "image/png");
+    }
+    next();
+  });
+
+  $("btnBack").addEventListener("click", function () {
+    pause();
+    $("player").style.display = "none";
+    $("inputPane").style.display = "block";
+  });
+})();
+</script>
+</body>
+</html>

@@ -22,6 +22,7 @@ qr2txt/
 ├── plan/coding-plan.md            # 本文件
 ├── src/
 │   ├── protocol.js                # 协议唯一实现（UMD：全局 + CommonJS）
+│   ├── gencode.js                 # 生成端核心（分帧编排/QR 编码/渲染，模板与 e2e 共用）
 │   ├── generator.template.html    # PC 生成器源码模板
 │   └── scanner.template.html      # 手机扫描端源码模板
 ├── vendor/                        # 内联用三方库（MIT）
