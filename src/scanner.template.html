@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>qr2txt 扫描器 · 手机端（离线）</title>
+<style>
+  :root { --ink:#1a1c2e; --bg:#f4f5fa; --acc:#0e6efc; --line:#e2e4ee; --ok:#0a7d28; --err:#c00017; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--ink); margin: 0; padding-bottom: 40px; }
+  header { padding: 12px 16px; background: #fff; border-bottom: 1px solid var(--line);
+           display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+           position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; }
+  .tag { font-size: 11px; color: #fff; background: var(--acc); border-radius: 4px; padding: 2px 7px; }
+  main { max-width: 680px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px;
+          padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .hint { font-size: 13px; color: #66708a; line-height: 1.7; }
+  button { padding: 14px 22px; font-size: 16px; border: 0; border-radius: 10px;
+           background: var(--acc); color: #fff; cursor: pointer; }
+  button.sec { background: #eef0f7; color: var(--ink); }
+  button:disabled { opacity: .45; cursor: default; }
+  #camRow { display: none; gap: 10px; }
+  #camWrap { display: none; margin-top: 12px; }
+  #cam { width: 100%; border-radius: 10px; background: #000; }
+  #progBox .row { display: flex; align-items: center; gap: 12px; }
+  #have { font-size: 26px; font-weight: 700; font-family: Menlo, Consolas, monospace; min-width: 84px; }
+  #bar { flex: 1; height: 14px; }
+  #missing { font-size: 14px; color: #a26100; margin-top: 8px; min-height: 20px; }
+  #missing.all { color: var(--ok); font-weight: 600; }
+  #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px;
+           background: rgba(20,22,40,.92); color: #fff; font-size: 14px; padding: 10px 18px;
+           border-radius: 8px; max-width: 86vw; display: none; z-index: 9; }
+  #toast.err { background: rgba(192,0,23,.92); }
+  #errBox { display: none; background: #ffeef0; border: 1px solid #f2c6cc; color: var(--err);
+            border-radius: 10px; padding: 12px; font-size: 14px; margin-bottom: 14px; }
+  #resultWrap { display: none; }
+  #result { white-space: pre-wrap; word-break: break-all; font-size: 14px; line-height: 1.7;
+            background: #f7f8fc; border-radius: 10px; padding: 12px; max-height: 46vh; overflow: auto; }
+  .badge { display: inline-block; font-size: 13px; border-radius: 6px; padding: 3px 10px; margin: 8px 0; }
+  .badge.ok { background: #eaffef; color: var(--ok); border: 1px solid #b5e8c3; }
+  #albumStat { font-size: 13px; color: #66708a; margin-left: 8px; }
+  label.big { display: block; text-align: center; padding: 18px; background: #eef4ff;
+              border: 2px dashed var(--acc); border-radius: 12px; font-size: 16px; cursor: pointer; }
+  label.big input { display: none; }
+</style>
+<!--@vendor/pako.min.js-->
+<!--@vendor/jsQR.js-->
+<!--@src/protocol.js-->
+<!--@pwa-->
+</head>
+<body>
+<header>
+  <h1>qr2txt 扫描器</h1><span class="tag">手机端 · 离线</span>
+</header>
+<main>
+  <div id="errBox"></div>
+
+  <div class="card">
+    <h2>方式一：相册批量识别（离线可用）</h2>
+    <label class="big">＋ 选择二维码图片（可多选）<input type="file" id="album" accept="image/*" multiple></label>
+    <span id="albumStat"></span>
+    <p class="hint">适合微信收图/截图场景：把帧图存入相册后一次性多选。识别顺序无关，重复选图无影响。</p>
+  </div>
+
+  <div class="card">
+    <h2>方式二：相机实时扫描</h2>
+    <div id="camRow">
+      <button id="btnCam">开启相机</button>
+      <button id="btnCamStop" class="sec" style="display:none">停止</button>
+    </div>
+    <div id="camWrap"><video id="cam" playsinline muted></video></div>
+    <p class="hint" id="camHint">对准 PC 屏幕上轮播的二维码，自动逐帧收账；收齐自动停止并合并。<b>本地打开（file://）时浏览器不开放相机，需 HTTPS 托管后使用。</b></p>
+  </div>
+
+  <div class="card" id="progBox">
+    <h2>收集进度</h2>
+    <div class="row">
+      <span id="have">0/–</span>
+      <progress id="bar" value="0" max="1"></progress>
+    </div>
+    <div id="missing">等待扫码……</div>
+    <div style="margin-top:10px"><button id="btnReset" class="sec">清空重扫</button></div>
+  </div>
+
+  <div class="card" id="resultWrap">
+    <h2>还原结果</h2>
+    <span id="crcBadge" class="badge ok"></span>
+    <pre id="result"></pre>
+    <div style="display:flex; gap:10px; margin-top:12px">
+      <button id="btnCopy" disabled>复制全文</button>
+      <button id="btnSave" disabled>保存 .txt</button>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+<script>
+(function () {
+  "use strict";
+  var collector = new QR2TXT.Collector();
+  var done = false, camOn = false, stream = null, lastData = null, rafId = null;
+  var c = document.createElement("canvas");
+  var cctx = c.getContext("2d", { willReadFrequently: true });
+  var toastTimer = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function toast(msg, isErr) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.className = isErr ? "err" : "";
+    t.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.style.display = "none"; }, 2600);
+  }
+
+  // ---------- 统一收帧入口（相机/相册共用） ----------
+  function onFrame(text, src) {
+    if (done) return;
+    var st;
+    try { st = collector.add(text); }
+    catch (e) {
+      toast((e.code ? e.code + "：" : "") + e.message + (src ? "（" + src + "）" : ""), true);
+      return;
+    }
+    if (st.duplicate && src) toast("重复帧，已忽略：" + src);
+    updateProgress();
+    if (st.complete) finish();
+  }
+
+  function updateProgress() {
+    var st = collector.state();
+    if (st.n === null) {
+      $("have").textContent = "0/–";
+      $("bar").value = 0; $("bar").max = 1;
+      $("missing").className = "";
+      $("missing").textContent = "等待扫码……";
+      return;
+    }
+    $("have").textContent = st.have + "/" + st.n;
+    $("bar").max = st.n;
+    $("bar").value = st.have;
+    var m = $("missing");
+    if (st.missing.length) {
+      m.className = "";
+      m.textContent = "缺帧（回到 PC 重播对应编号）：" + st.missing.join("、");
+    } else {
+      m.className = "all";
+      m.textContent = "已收齐，正在合并……";
+    }
+  }
+
+  function finish() {
+    done = true;
+    stopCam();
+    var r = collector.merge();
+    if (r.ok) {
+      $("errBox").style.display = "none";
+      $("result").textContent = r.text;
+      $("crcBadge").textContent = "CRC 校验通过 ✓ " + collector.gc;
+      $("resultWrap").style.display = "block";
+      $("btnCopy").disabled = false;
+      $("btnSave").disabled = false;
+      $("missing").className = "all";
+      $("missing").textContent = "已收齐并合并完成 ✓";
+      if (navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (e) {} }
+      beep();
+      toast("已还原 " + r.text.length + " 字符");
+    } else {
+      $("errBox").style.display = "block";
+      $("errBox").textContent = "合并失败 —— " + r.code + "：" + r.message +
+        (r.frame !== undefined ? "（第 " + r.frame + " 帧）" : "") +
+        "。请点「清空重扫」，或补扫可疑帧后重试。";
+      done = false;   // 允许继续补帧重试
+    }
+  }
+
+  function beep() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ac = new AC();
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.connect(g); g.connect(ac.destination);
+      o.frequency.value = 880;
+      g.gain.value = 0.08;
+      o.start();
+      o.stop(ac.currentTime + 0.15);
+      setTimeout(function () { ac.close(); }, 500);
+    } catch (e) {}
+  }
+
+  // ---------- 方式一：相册批量（US3 / R8） ----------
+  $("album").addEventListener("change", function () {
+    var files = Array.prototype.slice.call(this.files || []);
+    if (!files.length) return;
+    this.value = "";
+    $("albumStat").textContent = "识别中…（" + files.length + " 张）";
+    var chain = Promise.resolve();
+    files.forEach(function (f, idx) {
+      chain = chain.then(function () { return scanFile(f); })
+        .catch(function (e) { toast("第 " + (idx + 1) + " 张：" + (e.message || e), true); });
+    });
+    chain.then(function () { $("albumStat").textContent = ""; });
+  });
+
+  function loadImage(url) {
+    return new Promise(function (res, rej) {
+      var img = new Image();
+      img.onload = function () { res(img); };
+      img.onerror = function () { rej(new Error("图片无法解码")); };
+      img.src = url;
+    });
+  }
+
+  function scanFile(f) {
+    var url = URL.createObjectURL(f);
+    return loadImage(url).then(function (img) {
+      var w = img.naturalWidth, h = img.naturalHeight;
+      var k = Math.min(1, 1600 / Math.max(w, h));      // 大图降采样提速
+      c.width = Math.max(1, Math.round(w * k));
+      c.height = Math.max(1, Math.round(h * k));
+      cctx.drawImage(img, 0, 0, c.width, c.height);
+      var d = cctx.getImageData(0, 0, c.width, c.height);
+      var r = jsQR(d.data, c.width, c.height);          // 相册默认 attemptBoth：兼容深色模式反色截图
+      if (r && r.data) onFrame(r.data, f.name);
+      else toast("未识别到二维码：" + f.name, true);
+    }).finally(function () { URL.revokeObjectURL(url); });
+  }
+
+  // ---------- 方式二：相机实时（US2 / R9，安全上下文限定） ----------
+  function camAvailable() {
+    return window.isSecureContext && navigator.mediaDevices &&
+           navigator.mediaDevices.getUserMedia;
+  }
+  if (camAvailable()) {
+    $("camRow").style.display = "flex";
+    $("camHint").innerHTML = "对准 PC 屏幕上轮播的二维码，自动逐帧收账；收齐自动停止并合并。";
+    $("btnCam").addEventListener("click", startCam);
+    $("btnCamStop").addEventListener("click", stopCam);
+  }
+
+  function startCam() {
+    var opts = {
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    };
+    navigator.mediaDevices.getUserMedia(opts).then(function (s) {
+      stream = s;
+      var v = $("cam");
+      v.srcObject = s;
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+      camOn = true;
+      lastData = null;
+      $("camWrap").style.display = "block";
+      $("btnCam").style.display = "none";
+      $("btnCamStop").style.display = "inline-block";
+      var tick = function () {
+        if (!camOn) return;
+        if (v.readyState >= 2 && v.videoWidth) {
+          c.width = v.videoWidth;
+          c.height = v.videoHeight;
+          cctx.drawImage(v, 0, 0, c.width, c.height);
+          var d = cctx.getImageData(0, 0, c.width, c.height);
+          var r = jsQR(d.data, c.width, c.height, { inversionAttempts: "dontInvert" });
+          if (r && r.data && r.data !== lastData) {   // 同一画面停留时不重复入账
+            lastData = r.data;
+            onFrame(r.data, null);
+          }
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    }).catch(function (e) {
+      toast("相机不可用：" + (e.name || e.message || e), true);
+    });
+  }
+
+  function stopCam() {
+    if (!camOn && !stream) return;
+    camOn = false;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    if (stream) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null;
+    }
+    $("camWrap").style.display = "none";
+    if (camAvailable()) {
+      $("btnCam").style.display = "inline-block";
+      $("btnCamStop").style.display = "none";
+    }
+  }
+
+  // ---------- 结果操作（US5 / R13） ----------
+  $("btnCopy").addEventListener("click", function () {
+    var txt = $("result").textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(
+        function () { toast("已复制到剪贴板"); },
+        function () { selectResult(); }
+      );
+    } else { selectResult(); }
+  });
+  function selectResult() {
+    var range = document.createRange();
+    range.selectNodeContents($("result"));
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    toast("已全选文本，长按即可复制");
+  }
+
+  $("btnSave").addEventListener("click", function () {
+    var blob = new Blob([$("result").textContent], { type: "text/plain;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "qr2txt-还原文本.txt";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  });
+
+  $("btnReset").addEventListener("click", function () {
+    collector = new QR2TXT.Collector();
+    done = false;
+    lastData = null;
+    $("resultWrap").style.display = "none";
+    $("errBox").style.display = "none";
+    $("btnCopy").disabled = true;
+    $("btnSave").disabled = true;
+    updateProgress();
+    toast("已清空，可重新扫码");
+  });
+
+  updateProgress();
+})();
+</script>
+</body>
+</html>
