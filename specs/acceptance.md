@@ -60,6 +60,26 @@ zip 内双端页面与对应磁盘产物逐字节一致；START-HERE.html 断网
 ### AC15 显示尺寸可调（R31）
 生成器含「显示大小」滑杆（300–960，默认 480）；拖动后画布边长实时随动；默认画布 ≤ 500px。
 
+
+### AC16 文件 e2e（tests/e2e.test.* 用例组 T-FILE，R33/R34/R35）
+
+高熵/低熵/已压缩三种合成字节 + 运行时构造的最小合法 xlsx/zip/pdf/docx 样本：
+v3/v4 乱序+重复收集 → 文件字节逐一致、fgc 必过、文件名（中文/空格）逐字节一致；
+篡改任一帧 → 必败；老扫描器收 v3 → `ErrVersion`；v3/v4 全批等长同版本（I10）。
+
+### AC17 生成器拖放与预警（R33/R38）
+
+拖入文件 → 播放器就绪、stats 显示文件名+帧数+预计时长；>400KB 出现时长预警；
+>4MB 拒绝并说明。无头浏览器断言。
+
+### AC18 q2t 交付并存（R37）
+
+deliver/q2t-delivery.zip 清单含 q2t-generator.html / q2t-scanner.html；
+dist、docs 中 qr2txt-*.html 与 M11 冻结版 sha1 一致（未被覆盖）。
+
+### AC19 保存/转发降级链（R36，真机手工）
+
+iPhone 微信内：复原 xlsx → 「转发」呼出微信分享或文件预览转发；Android 微信 → a[download] 落盘。
 ## B. 手工（用户在目标设备执行，checklist 见 README.md）
 
 ### AC6 平台矩阵 · 生成端
@@ -89,3 +109,8 @@ PC 轮播 + 手机相机模式，5000 汉字 ≤ 20 帧，收齐自动合并且 
 | AC6 | | | | |
 | AC7 | | | | |
 | AC8 | | | | |
+
+| AC16 | | 自动 | | e2e T-FILE |
+| AC17 | | 自动 | | 无头断言 |
+| AC18 | | 自动 | | zip 清单 + sha1 |
+| AC19 | | 真机 | | 微信 iOS/Android 手工 |

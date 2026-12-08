@@ -98,7 +98,7 @@ t("空文本 / 超限错误", () => {
 });
 t("decodeFrame 非法输入", () => {
   throwsCode(() => QR2TXT.decodeFrame("not json"), "ErrFrameFormat");
-  throwsCode(() => QR2TXT.decodeFrame('{"v":3,"i":0,"n":1,"gc":"00000000","d":"AA=="}'), "ErrVersion");
+  throwsCode(() => QR2TXT.decodeFrame('{"v":5,"i":0,"n":1,"gc":"00000000","d":"AA=="}'), "ErrVersion");
   throwsCode(() => QR2TXT.decodeFrame('{"v":1,"i":5,"n":5,"gc":"00000000","d":"AA=="}'), "ErrFrameFormat");
   throwsCode(() => QR2TXT.decodeFrame('{"v":2,"i":0,"n":1,"gc":"00000000","d":"AA=="}'), "ErrFrameFormat"); // 缺 es/ev/ek
 });

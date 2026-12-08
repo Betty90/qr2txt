@@ -101,6 +101,57 @@
     }
   }
 
+  /**
+   * v3 文件分帧（spec §10）：frameFile + 自适应分片，语义同 buildFrames。
+   * 返回 {frames(v=3), n, gc, chunk, v:3, name, size, fgc, qrs, versions, maxVersion}。
+   */
+  function buildFramesFile(bytes, opts) {
+    opts = opts || {};
+    const maxVersion = opts.maxVersion || 25;
+    const protocol = rootProtocol();
+    let chunk = opts.chunk || 800;
+    let F = protocol.frameFile(bytes, { chunk: chunk, name: opts.name, mime: opts.mime });
+    for (;;) {
+      try {
+        const made = F.frames.map(s => makeQR(s, maxVersion));
+        return Object.assign({}, F, {
+          qrs: made.map(m => m.qr),
+          versions: made.map(m => m.version),
+          maxVersion: maxVersion,
+        });
+      } catch (e) {
+        if (chunk <= 50) throw new Error("分片过密：文件无法在 v" + maxVersion + " 内编码");
+        chunk = Math.floor(chunk / 2);
+        F = protocol.frameFile(bytes, { chunk: chunk, name: opts.name, mime: opts.mime });
+      }
+    }
+  }
+
+  /** v4 加密文件分帧（异步，spec §10）。语义同 buildFramesSecure。 */
+  async function buildFramesFileSecure(bytes, opts) {
+    opts = opts || {};
+    const maxVersion = opts.maxVersion || 25;
+    const protocol = rootProtocol();
+    let chunk = opts.chunk || 800;
+    let F = await protocol.frameFileSecure(bytes,
+      { chunk: chunk, name: opts.name, mime: opts.mime, password: opts.password });
+    for (;;) {
+      try {
+        const made = F.frames.map(s => makeQR(s, maxVersion));
+        return Object.assign({}, F, {
+          qrs: made.map(m => m.qr),
+          versions: made.map(m => m.version),
+          maxVersion: maxVersion,
+        });
+      } catch (e) {
+        if (chunk <= 50) throw new Error("分片过密：文件无法在 v" + maxVersion + " 内编码");
+        chunk = Math.floor(chunk / 2);
+        F = await protocol.frameFileSecure(bytes,
+          { chunk: chunk, name: opts.name, mime: opts.mime, password: opts.password });
+      }
+    }
+  }
+
   /** QR 矩阵渲染到 canvas；border 为静区模块数（QR 规范 ≥4）。 */
   function drawQR(qr, canvas, scale, border) {
     const n = qr.getModuleCount();
@@ -167,6 +218,8 @@
   }
 
   return { init: init, makeQR: makeQR, buildFrames: buildFrames,
-           buildFramesSecure: buildFramesSecure, drawQR: drawQR,
+           buildFramesSecure: buildFramesSecure,
+           buildFramesFile: buildFramesFile, buildFramesFileSecure: buildFramesFileSecure,
+           drawQR: drawQR,
            renderFit: renderFit, drawQRFit: drawQRFit, fitSize: fitSize };
 });

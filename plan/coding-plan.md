@@ -666,7 +666,19 @@ zlib 流自带结束标记：node zlib / pako 实测容忍尾零（新旧接收�
 | 11.1 规格增量 | requirements §3.9 / acceptance AC15 / 本节 | 文档一致 |
 | 11.2 实现 | 生成器「显示大小」滑杆 300–960（默认 480），实时重绘；导出尺寸不变 | 无头断言 + Mac-as-PC 端到端 |
 
-## 14. 风险与对策
+## 14. M12-M15 —— 二进制文件传输 + q2t 交付前缀（v2.6）
+
+| 任务 | 产出 | 验证 |
+|---|---|---|
+| 12.1 协议 v3/v4 | `frameFile/fileSecure`（复合流：u32 manifestLen + manifest JSON + 文件字节 → 既有 deflate/零填充/分帧管线）；`Collector` 扩 v3/v4；`merge` 返回 `kind:"file"`（text 路径零变化） | e2e T-FILE 红→绿 |
+| 12.2 红测试先行 | T-FILE：合成高熵/低熵/已压缩字节 + 运行时构造最小 xlsx/zip/pdf/docx；乱序重复、中文文件名、fgc 校验、篡改必败、老扫描器拒 v3、I10 等长 | bun/node 双跑 |
+| 13.1 生成器拖放 | drop 热区 + File→ArrayBuffer→frameFile；stats 显示文件名/帧数/预计时长；>400KB 预警、>4MB 拒绝；默认显示尺寸降 400（R32） | 无头 AC17 |
+| 14.1 扫描器文件卡 | 复原→文件卡片（名/大小/CRC ✓）+ 保存/转发降级链：navigator.share files → a[download] → data: 预览 | e2e + AC19 真机 |
+| 15.1 q2t 交付 | build.py 双前缀产出：q2t-*.html 新版；qr2txt-* 冻结（sha1 与 M11 一致断言）；deliver/q2t-delivery.zip；Pages 并存 | AC18 |
+
+依赖顺序：12.x → 13.1 → 14.1 → 15.1；每步红绿循环 + 里程碑提交。
+
+## 15. 风险与对策
 
 | 风险 | 对策 |
 |---|---|
@@ -674,15 +686,13 @@ zlib 流自带结束标记：node zlib / pako 实测容忍尾零（新旧接收�
 | iOS file:// 下 file input 不可用（Q1） | 相册模式兜底 + README HTTPS 托管路径 |
 | jsQR 屏摄/翻拍识别率 | 帧限 V25、ECC L、生成端模块 ≥ 6px、静区 4；AC8 实测把关 |
 | vendor 内联破坏 HTML（`</script>`） | Task 2.1 grep 校验 + build.py 断言 |
-| 协议实现漂移 | 规格即契约：改协议先改 `specs/protocol.md` 并跑全测（Task 1.4 已示范一次） |
-
-## 14. SDD 演进规则
+## 16. SDD 演进规则
 
 1. 行为变更 → 先改 `specs/`，同一提交内带上代码与测试（反 spec-then-forget）；
 2. `specs/protocol.md` §7 不变量是回归测试的固定清单，新不变量必须同步补用例；
 3. 需求增删走 `requirements.md` 的 MUST/SHOULD/MAY 评级，验收表同步增删行。
 
-## 15. 执行方式（计划完成后二选一）
+## 17. 执行方式（计划完成后二选一）
 
 1. **本会话逐任务执行**（推荐）：我按 M1→M5 顺序实现，每任务跑验证再提交，里程碑处汇报；
 2. **独立会话批量执行**：新开会话加载 `skill://executing-plans`，按本计划检查点推进。

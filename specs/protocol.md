@@ -1,5 +1,6 @@
 # qr2txt 分帧协议（v1 / v2）（Protocol Specification）
 
+
 - 版本: 2（v1 全兼容；v2 = 可选口令加密，见 §9）
 - 状态: Baseline
 - 本文件是协议的**唯一权威来源**。`src/protocol.js` 的实现必须与之一致；行为与规范冲突时，先改本文件、跑全量测试，再改代码。
@@ -149,3 +150,46 @@ await collector.mergeSecure(password)                    // → {ok:true, text} 
 ### 9.7 兼容（含 v2.4 零填充互通）
 
 `decodeFrame` 接受 `v ∈ {1,2}`；v1 行为零变化（既有 12 条回归测试保障）。仅支持 v1 的旧扫描端收到 v2 帧 → `ErrVersion` 提示升级（符合 §8）。
+
+
+## 10. v3/v4 扩展：二进制文件传输（v2.6，M12-M15）
+
+### 10.1 核心思路：帧格式零改动
+
+文件不发明新帧结构——把「manifest + 文件字节」拼成**复合流**，当作 v1/v2 的负载走既有管线（deflate → 零填充 → 等长分帧）。M10 的全批等长、同一 QR 版本、尾帧同构不变量**自动继承**。
+
+```
+编码:  file bytes ┐
+       manifest  ┴─→ 复合流 = [u32 BE: manifestLen][manifest JSON UTF-8][file bytes]
+                 → deflate → 零填充 → 等长分帧 → 帧格式不变（§2），仅 v 取 3/4
+解码:  收齐 n 帧 → inflate → 复合流 → 读 u32 → 切出 manifest → 校验 fgc == crc32(file) → Blob
+```
+
+- `v=3`：明文文件（复合流走 v1 语义）；`v=4`：加密文件（复合流整体作为明文进 §9 加密语义，**文件名一并保密**）；
+- `Collector` 同时接受 `v ∈ {1,2,3,4}`，单批内 `v` 混杂 → `ErrFrameFormat`；老扫描器收到 v3/v4 → `ErrVersion`（提示换 q2t 新版，§8 兼容规则不变）；
+- `merge()`/`mergeSecure()` 返回值扩展为 `{ok:true, kind:"text"|"file", text?, file?}`，`file = {name, mime, size, bytes}`；文本路径零变化。
+
+### 10.2 manifest 规范
+
+```json
+{"t":"file","name":"报价单.xlsx","mime":"application/vnd...","size":104857,"fgc":"a1b2c3d4"}
+```
+
+| 字段 | 约束 |
+|---|---|
+| `t` | 必须为 `"file"`（非此值按损坏处理） |
+| `name` | basename（剥离路径分隔符 `/ \ :`），UTF-8 ≤ 200 字节，空/超限 → `ErrFrameFormat` |
+| `mime` | 可选；缺省时扫描端按扩展名映射，无映射 → `application/octet-stream` |
+| `size` | 文件字节数，必须 == 复合流剩余长度，否则 `ErrCorrupt` |
+| `fgc` | `crc32(file bytes)` 8 位小写十六进制；校验失败 → `ErrCorrupt`（第二层完整性，独立于 gc/GCM） |
+
+### 10.3 不变量（I9 之外追加）
+
+- I10 v3/v4 全批帧 `d` 等长、同一 QR 版本（继承零填充）；
+- I11 v3/v4 乱序+重复收集 → 文件字节逐一致 + `fgc` 必过；篡改任一帧 → `ErrCorrupt`/`ErrPassword` 必败；
+- I12 文件名含中文/空格/特殊字符 → 往返后逐字节一致（basename 规范化仅发生在编码前）。
+
+### 10.4 容量与时长（UI 层策略，协议不强制）
+
+- 协议硬上限：`n ≤ 9999` 帧 × chunk 800B ≈ 7.8MB（deflated）；
+- 生成端软策略：deflated > 400KB（≈500 帧）→ 显示预计扫码分钟数；> 4MB → 拒绝并说明（`ErrTooMany` 前置）。

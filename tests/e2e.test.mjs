@@ -225,6 +225,168 @@ t("T-PAD：v2 加密批次同样 d 等长（预留 GCM tag）", async () => {
   eq(dLens.size, 1, "v2 全部帧 d 等长");
 });
 
+// ---------- T-FILE（AC16：文件传输端到端，v3/v4，spec §10） ----------
+function bytesEq(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function randBytes(n, seed) {   // 确定性伪随机（高熵/不可压缩样本）
+  const a = new Uint8Array(n); let s = seed >>> 0;
+  for (let i = 0; i < n; i++) { s = (s * 1664525 + 1013904223) >>> 0; a[i] = s >>> 24; }
+  return a;
+}
+function mkZip(entries) {       // 最小合法 zip（stored 方法，无依赖）
+  const enc = new TextEncoder();
+  const out = [], central = []; let off = 0;
+  for (const e of entries) {
+    const nb = enc.encode(e.name), crc = QR2TXT.crc32(e.data) >>> 0;
+    const lh = new Uint8Array(30 + nb.length), dv = new DataView(lh.buffer);
+    dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true);
+    dv.setUint32(14, crc, true); dv.setUint32(18, e.data.length, true);
+    dv.setUint32(22, e.data.length, true); dv.setUint16(26, nb.length, true);
+    lh.set(nb, 30); out.push(lh, e.data);
+    central.push({ nb: nb, crc: crc, size: e.data.length, off: off });
+    off += lh.length + e.data.length;
+  }
+  let cenLen = 0;
+  for (const c of central) cenLen += 46 + c.nb.length;
+  const buf = new Uint8Array(off + cenLen + 22), bdv = new DataView(buf.buffer);
+  let p = 0;
+  for (const part of out) { buf.set(part, p); p += part.length; }
+  for (const c of central) {
+    bdv.setUint32(p, 0x02014b50, true); bdv.setUint16(p + 4, 20, true);
+    bdv.setUint32(p + 16, c.crc, true); bdv.setUint32(p + 20, c.size, true);
+    bdv.setUint32(p + 24, c.size, true); bdv.setUint16(p + 28, c.nb.length, true);
+    p += 46 + c.nb.length;
+  }
+  bdv.setUint32(p, 0x06054b50, true); bdv.setUint16(p + 8, central.length, true);
+  bdv.setUint16(p + 10, central.length, true); bdv.setUint32(p + 12, cenLen, true);
+  bdv.setUint32(p + 16, off, true);
+  return buf;
+}
+function mkPdf(body) {
+  const s = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+            "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+            "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]" +
+            "/Contents 4 0 R>>endobj\n4 0 obj<</Length " + body.length + ">>stream\n" +
+            body + "\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
+  return new TextEncoder().encode(s);
+}
+
+t("T-FILE：v3 明文文件端到端——高熵字节乱序+重复收集 → 字节级还原", async () => {
+  const data = randBytes(3000, 0x51ab);
+  const F = await QRGEN.buildFramesFile(data, { name: "报价 数据.bin" });
+  eq(F.frames.every(s => JSON.parse(s).v === 3), true, "全部 v3 帧");
+  const order = F.frames.map((_, i) => i).reverse();
+  const c = new QR2TXT.Collector();
+  order.forEach(i => c.add(F.frames[i]));
+  c.add(F.frames[0]);                              // 重复帧
+  const r = c.merge();
+  eq(r.ok, true, "merge ok");
+  eq(r.kind, "file", "kind=file");
+  eq(r.file.name, "报价 数据.bin", "文件名一致");
+  eq(r.file.size, data.length, "大小一致");
+  eq(bytesEq(r.file.bytes, data), true, "文件字节级还原");
+});
+
+t("T-FILE：v4 加密文件端到端 + 错误口令 + merge() 拒绝", async () => {
+  const data = randBytes(2048, 0x77e1);
+  const F = await QRGEN.buildFramesFileSecure(data, { name: "机密.xlsx", password: PW });
+  eq(F.frames.every(s => JSON.parse(s).v === 4), true, "全部 v4 帧");
+  const c = new QR2TXT.Collector();
+  F.frames.forEach(s => c.add(s));
+  const r = await c.mergeSecure(PW);
+  eq(r.ok, true, "mergeSecure ok");
+  eq(r.kind, "file", "kind=file");
+  eq(bytesEq(r.file.bytes, data), true, "字节级还原");
+  const c2 = new QR2TXT.Collector();
+  F.frames.forEach(s => c2.add(s));
+  eq((await c2.mergeSecure("错误口令")).code, "ErrPassword", "错误口令必败");
+  eq(c2.merge().code, "ErrEncrypted", "明文 merge() 拒 v4");
+});
+
+t("T-FILE：v3 全批 d 等长 + 同一 QR 版本（I10）", async () => {
+  const F = await QRGEN.buildFramesFile(randBytes(2600, 0x1234), { name: "a.bin" });
+  if (F.n < 3) throw new Error("fixture 需 ≥3 帧");
+  eq(new Set(F.frames.map(s => JSON.parse(s).d.length)).size, 1, "全部帧 d 等长");
+  eq(new Set(F.versions).size, 1, "全部帧同一 QR 版本");
+});
+
+t("T-FILE：文件名规范化（路径剥离）与非法名拒绝", async () => {
+  const data = randBytes(100, 0x9);
+  const F = await QRGEN.buildFramesFile(data, { name: "C:\\Users\\betty\\报价单.xlsx" });
+  const c = new QR2TXT.Collector();
+  F.frames.forEach(s => c.add(s));
+  const r = c.merge();
+  eq(r.ok, true, "merge ok");
+  eq(r.file.name, "报价单.xlsx", "路径被剥离");
+  let threw = null;
+  try { await QRGEN.buildFramesFile(data, { name: "" }); } catch (e) { threw = e.code || e.message; }
+  if (!/ErrFrameFormat|文件名/.test(threw)) throw new Error("空文件名未拒绝: " + threw);
+  threw = null;
+  try { await QRGEN.buildFramesFile(data, { name: "x".repeat(201) }); } catch (e) { threw = e.code || e.message; }
+  if (!/ErrFrameFormat|文件名/.test(threw)) throw new Error("超长文件名未拒绝: " + threw);
+});
+
+t("T-FILE：真实容器样本（xlsx/zip/pdf/docx）逐字节往返", async () => {
+  const xlsx = mkZip([
+    { name: "[Content_Types].xml", data: new TextEncoder().encode('<?xml version="1.0"?><Types/>') },
+    { name: "xl/workbook.xml", data: new TextEncoder().encode('<workbook sheets="1"/>') },
+  ]);
+  const docx = mkZip([{ name: "word/document.xml", data: new TextEncoder().encode("<doc/>") }]);
+  const zip = mkZip([{ name: "a.txt", data: new TextEncoder().encode("hello 世界") }]);
+  const pdf = mkPdf("BT /F1 12 Tf 10 50 Td (hi) Tj ET");
+  for (const [name, bytes] of [["表.xlsx", xlsx], ["归档.zip", zip], ["说明.pdf", pdf], ["文.docx", docx]]) {
+    const F = await QRGEN.buildFramesFile(bytes, { name: name });
+    const c = new QR2TXT.Collector();
+    F.frames.forEach(s => c.add(s));
+    const r = c.merge();
+    eq(r.ok, true, name + " merge ok");
+    eq(r.file.name, name, name + " 文件名一致");
+    eq(bytesEq(r.file.bytes, bytes), true, name + " 字节级还原");
+  }
+});
+
+t("T-FILE：篡改 v3 帧 → merge 必败；混批 → ErrFrameFormat", async () => {
+  const data = randBytes(2600, 0xfeed);
+  const F = await QRGEN.buildFramesFile(data, { name: "t.bin" });
+  if (F.n < 3) throw new Error("fixture 需 ≥3 帧");
+  const scanned = F.frames.slice();
+  const f = JSON.parse(scanned[2]);
+  f.d = QR2TXT.b64enc(QR2TXT.b64dec(f.d).map(x => x ^ 0x55));   // base64 合法的字节篡改
+  scanned[2] = JSON.stringify(f);
+  const c = new QR2TXT.Collector();
+  scanned.forEach(s => c.add(s));
+  const r = c.merge();
+  eq(r.ok, false, "篡改必败");
+  if (!["ErrChecksum", "ErrCorrupt"].includes(r.code)) throw new Error("错误码不符: " + r.code);
+  const mixed = new QR2TXT.Collector();
+  mixed.add(F.frames[0]);
+  const textF = QRGEN.buildFrames(variedCJK(300));
+  let mixedErr = null;
+  try { mixed.add(textF.frames[0]); } catch (e) { mixedErr = e.code || e.message; }
+  if (!/ErrFrameFormat|不一致/.test(mixedErr)) throw new Error("混批未拒绝: " + mixedErr);
+});
+
+t("T-FILE：merge() 文本路径零变化（kind 字段增补）", () => {
+  const text = variedCJK(300);
+  const F = QRGEN.buildFrames(text);
+  const c = new QR2TXT.Collector();
+  F.frames.forEach(s => c.add(s));
+  const r = c.merge();
+  eq(r.ok, true, "v1 merge ok");
+  eq(r.kind, "text", "kind=text");
+  eq(r.text, text, "原文一致");
+});
+
+t("T-FILE：decodeFrame 拒未知版本（前向保护）", () => {
+  const bad = JSON.stringify({ v: 5, i: 0, n: 1, gc: "00000000", d: "AAAA" });
+  let code = null;
+  try { QR2TXT.decodeFrame(bad); } catch (e) { code = e.code; }
+  eq(code, "ErrVersion", "v5 被拒");
+});
+
 // ---------- 运行器 ----------
 let pass = 0, fail = 0;
 (async () => {
