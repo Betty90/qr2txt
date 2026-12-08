@@ -10767,15 +10767,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   /**
-   * 网格批解码（R40）：假设整图为 g×g 拼屏，逐格内缩裁剪 → 每格走完整解码管线。
-   * 返回本图解出的全部帧字符串（已去重；不含整图单码快路径的结果）。
+   * 网格批解码（R40 + v2.7 修订）：先做**格尺寸探测**——每个 g 只试首格原尺寸直解，
+   * 命中的 g 直接跑全格（干净拼屏图 / 微信压缩 K=4 图 <1s）；全部探测失败（疑难照片）
+   * 才回退为逐 g 全格扫描（原行为）。返回本图解出的全部帧字符串（去重）。
    */
   function decodeImageDataGrids(data, w, h) {
     const out = [], seen = new Set();
-    for (let gi = 0; gi < GRID_G.length; gi++) {
-      const g = GRID_G[gi];
+    const runGrid = function (g) {
       const cw = Math.floor(w / g), ch = Math.floor(h / g);
-      if (cw < 80 || ch < 80) continue;
+      if (cw < 80 || ch < 80) return 0;
       let hits = 0;
       for (let cy = 0; cy < g; cy++) for (let cx = 0; cx < g; cx++) {
         const inset = Math.round(Math.min(cw, ch) * GRID_INSET);
@@ -10787,11 +10787,30 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         const t = decodeImageData(cell, ccw, cch);
         if (t && !seen.has(t)) { seen.add(t); out.push(t); hits++; }
       }
-      if (hits >= 2) break;                        // 命中拼屏布局：停止继续猜其它网格
+      return hits;
+    };
+    // ① 格尺寸探测：每个 g 试首格（原尺寸 + 拉伸直解，~几十 ms）
+    for (let gi = 0; gi < GRID_G.length; gi++) {
+      const g = GRID_G[gi];
+      const cw = Math.floor(w / g), ch = Math.floor(h / g);
+      if (cw < 80 || ch < 80) continue;
+      const inset = Math.round(Math.min(cw, ch) * GRID_INSET);
+      const x0 = inset, y0 = inset, ccw = cw - inset * 2, cch = ch - inset * 2;
+      if (ccw < 60 || cch < 60) continue;
+      const cell = cropRGBA(data, w, h, x0, y0, ccw, cch);
+      const copy = new Uint8ClampedArray(cell);
+      enhance(copy, ccw, cch);
+      if (decodeAt(copy, ccw, cch, "attemptBoth")) {
+        runGrid(g);
+        if (out.length >= 2) return out;             // 探测命中且多帧 → 拼屏布局确定
+      }
+    }
+    // ② 兜底：探测全败（疑难照片）→ 逐 g 全格（原 v2.7 行为）
+    for (let gi = 0; gi < GRID_G.length; gi++) {
+      if (runGrid(GRID_G[gi]) >= 2) break;
     }
     return out;
   }
-
   /**
    * 多码解码（R40）：整图单码快路径（原 decodeImageData）+ 网格批解码，合并去重。
    * 单码图：返回 [该帧]（行为与旧管线一致）；拼屏图：一图多帧。
@@ -11140,7 +11159,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
   function startCam() {
     var opts = {
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },   // R40c：1080p（720p 下 3×3 格仅 ~240px 不可解）
       audio: false
     };
     navigator.mediaDevices.getUserMedia(opts).then(function (s) {
@@ -11154,7 +11173,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       $("camWrap").style.display = "block";
       $("btnCam").style.display = "none";
       $("btnCamStop").style.display = "inline-block";
-  var lastHit = null, streak = 0, gridCooldown = 0;      // R40：拼屏探测状态
+  var lastHit = null, streak = 0, gridCooldown = 0, camFailAt = 0;      // R40：拼屏探测状态（含失败路径计时）
       var tick = function () {
         if (!camOn) return;
         if (v.readyState >= 2 && v.videoWidth) {
@@ -11176,13 +11195,19 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
               camOkAt = Date.now();                      // 解码成功但入账失败：也算有活动，错误已由 toast/errBox 呈现
             }
             if (r.data === lastHit) streak++; else { streak = 1; lastHit = r.data; }
-          } else if (Date.now() - camOkAt > 2000) {      // R27：失败不再静默
-            $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光";
+            camFailAt = 0;                              // 成功即重置失败计时
+          } else {
+            if (!camFailAt) camFailAt = Date.now();     // R40d：连续失败计时（拼屏凝视时单码可能全败）
+            if (Date.now() - camOkAt > 2000) {          // R27：失败不再静默
+              $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光";
+            }
           }
-          // R40：拼屏探测——jsQR 单次只解一码；相机凝视拼屏时同一帧连续命中（streak≥3）
-          // 即触发网格批解码；拼屏活跃则短冷却持续探测，非拼屏长冷却（单码用户零额外负担）
+          // R40：拼屏探测——(成功路径) jsQR 单次只解一码，同帧连续命中 streak≥3；
+          // （失败路径）单码连续失败 ≥1s（凝视拼屏时单码可能全败）
           if (gridCooldown > 0) gridCooldown--;
-          if (r && r.data && streak >= 3 && gridCooldown <= 0 && !done) {
+          var wantProbe = !done && gridCooldown <= 0 &&
+            ((r && r.data && streak >= 3) || (camFailAt && Date.now() - camFailAt >= 1000));
+          if (wantProbe) {
             var texts = SCAN.decodeImageDataGrids(d.data, c.width, c.height);
             var fresh = 0;
             texts.forEach(function (t) {
@@ -11191,6 +11216,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             });
             if (texts.length >= 2) {
               gridCooldown = 2;                          // 拼屏活跃：每 ~3 tick 探一次
+              camFailAt = 0;                             // 探测成功不算"失败中"
               if (fresh > 0) {
                 camOkAt = Date.now();
                 $("camStatus").textContent = "✅ 拼屏一次收 " + fresh + " 帧";

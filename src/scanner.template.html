@@ -365,7 +365,7 @@
 
   function startCam() {
     var opts = {
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },   // R40c：1080p（720p 下 3×3 格仅 ~240px 不可解）
       audio: false
     };
     navigator.mediaDevices.getUserMedia(opts).then(function (s) {
@@ -379,7 +379,7 @@
       $("camWrap").style.display = "block";
       $("btnCam").style.display = "none";
       $("btnCamStop").style.display = "inline-block";
-  var lastHit = null, streak = 0, gridCooldown = 0;      // R40：拼屏探测状态
+  var lastHit = null, streak = 0, gridCooldown = 0, camFailAt = 0;      // R40：拼屏探测状态（含失败路径计时）
       var tick = function () {
         if (!camOn) return;
         if (v.readyState >= 2 && v.videoWidth) {
@@ -401,13 +401,19 @@
               camOkAt = Date.now();                      // 解码成功但入账失败：也算有活动，错误已由 toast/errBox 呈现
             }
             if (r.data === lastHit) streak++; else { streak = 1; lastHit = r.data; }
-          } else if (Date.now() - camOkAt > 2000) {      // R27：失败不再静默
-            $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光";
+            camFailAt = 0;                              // 成功即重置失败计时
+          } else {
+            if (!camFailAt) camFailAt = Date.now();     // R40d：连续失败计时（拼屏凝视时单码可能全败）
+            if (Date.now() - camOkAt > 2000) {          // R27：失败不再静默
+              $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光";
+            }
           }
-          // R40：拼屏探测——jsQR 单次只解一码；相机凝视拼屏时同一帧连续命中（streak≥3）
-          // 即触发网格批解码；拼屏活跃则短冷却持续探测，非拼屏长冷却（单码用户零额外负担）
+          // R40：拼屏探测——(成功路径) jsQR 单次只解一码，同帧连续命中 streak≥3；
+          // （失败路径）单码连续失败 ≥1s（凝视拼屏时单码可能全败）
           if (gridCooldown > 0) gridCooldown--;
-          if (r && r.data && streak >= 3 && gridCooldown <= 0 && !done) {
+          var wantProbe = !done && gridCooldown <= 0 &&
+            ((r && r.data && streak >= 3) || (camFailAt && Date.now() - camFailAt >= 1000));
+          if (wantProbe) {
             var texts = SCAN.decodeImageDataGrids(d.data, c.width, c.height);
             var fresh = 0;
             texts.forEach(function (t) {
@@ -416,6 +422,7 @@
             });
             if (texts.length >= 2) {
               gridCooldown = 2;                          // 拼屏活跃：每 ~3 tick 探一次
+              camFailAt = 0;                             // 探测成功不算"失败中"
               if (fresh > 0) {
                 camOkAt = Date.now();
                 $("camStatus").textContent = "✅ 拼屏一次收 " + fresh + " 帧";

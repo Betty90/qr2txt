@@ -180,15 +180,15 @@
   }
 
   /**
-   * 网格批解码（R40）：假设整图为 g×g 拼屏，逐格内缩裁剪 → 每格走完整解码管线。
-   * 返回本图解出的全部帧字符串（已去重；不含整图单码快路径的结果）。
+   * 网格批解码（R40 + v2.7 修订）：先做**格尺寸探测**——每个 g 只试首格原尺寸直解，
+   * 命中的 g 直接跑全格（干净拼屏图 / 微信压缩 K=4 图 <1s）；全部探测失败（疑难照片）
+   * 才回退为逐 g 全格扫描（原行为）。返回本图解出的全部帧字符串（去重）。
    */
   function decodeImageDataGrids(data, w, h) {
     const out = [], seen = new Set();
-    for (let gi = 0; gi < GRID_G.length; gi++) {
-      const g = GRID_G[gi];
+    const runGrid = function (g) {
       const cw = Math.floor(w / g), ch = Math.floor(h / g);
-      if (cw < 80 || ch < 80) continue;
+      if (cw < 80 || ch < 80) return 0;
       let hits = 0;
       for (let cy = 0; cy < g; cy++) for (let cx = 0; cx < g; cx++) {
         const inset = Math.round(Math.min(cw, ch) * GRID_INSET);
@@ -200,11 +200,30 @@
         const t = decodeImageData(cell, ccw, cch);
         if (t && !seen.has(t)) { seen.add(t); out.push(t); hits++; }
       }
-      if (hits >= 2) break;                        // 命中拼屏布局：停止继续猜其它网格
+      return hits;
+    };
+    // ① 格尺寸探测：每个 g 试首格（原尺寸 + 拉伸直解，~几十 ms）
+    for (let gi = 0; gi < GRID_G.length; gi++) {
+      const g = GRID_G[gi];
+      const cw = Math.floor(w / g), ch = Math.floor(h / g);
+      if (cw < 80 || ch < 80) continue;
+      const inset = Math.round(Math.min(cw, ch) * GRID_INSET);
+      const x0 = inset, y0 = inset, ccw = cw - inset * 2, cch = ch - inset * 2;
+      if (ccw < 60 || cch < 60) continue;
+      const cell = cropRGBA(data, w, h, x0, y0, ccw, cch);
+      const copy = new Uint8ClampedArray(cell);
+      enhance(copy, ccw, cch);
+      if (decodeAt(copy, ccw, cch, "attemptBoth")) {
+        runGrid(g);
+        if (out.length >= 2) return out;             // 探测命中且多帧 → 拼屏布局确定
+      }
+    }
+    // ② 兜底：探测全败（疑难照片）→ 逐 g 全格（原 v2.7 行为）
+    for (let gi = 0; gi < GRID_G.length; gi++) {
+      if (runGrid(GRID_G[gi]) >= 2) break;
     }
     return out;
   }
-
   /**
    * 多码解码（R40）：整图单码快路径（原 decodeImageData）+ 网格批解码，合并去重。
    * 单码图：返回 [该帧]（行为与旧管线一致）；拼屏图：一图多帧。
