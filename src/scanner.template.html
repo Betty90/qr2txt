@@ -333,10 +333,18 @@
       c.height = Math.max(1, Math.round(h * k));
       cctx.drawImage(img, 0, 0, c.width, c.height);
       var d = cctx.getImageData(0, 0, c.width, c.height);
-      var text = SCAN.decodeImageData(d.data, c.width, c.height);   // R23 多尺度+增强
-      if (text) {
-        var st = onFrame(text, f.name);
-        if (st) fileStat(f.name, st.duplicate ? "↩ 重复帧，已忽略" : "✅ 已入账 " + st.have + "/" + st.n);
+      var texts = SCAN.decodeImageDataMulti(d.data, c.width, c.height);   // R40：一图多帧（拼屏图单图收 K 帧）
+      if (texts && texts.length) {
+        var fresh = 0, dup = 0, lastSt = null;
+        texts.forEach(function (t) {
+          var st = onFrame(t, f.name);
+          if (st) { lastSt = st; if (st.duplicate) dup++; else fresh++; }
+        });
+        if (fresh > 0)
+          fileStat(f.name, "✅ " + fresh + " 帧入账 " + (lastSt ? lastSt.have + "/" + lastSt.n : "") +
+                   (texts.length > 1 ? "（拼屏图）" : ""));
+        else if (dup > 0)
+          fileStat(f.name, "↩ 重复帧 " + dup + " 张，已忽略");
       } else {
         fileStat(f.name, "❌ 未识别到二维码（拍照请让码占画面 1/3 以上、正对、避免反光）");
       }
@@ -371,6 +379,7 @@
       $("camWrap").style.display = "block";
       $("btnCam").style.display = "none";
       $("btnCamStop").style.display = "inline-block";
+  var lastHit = null, streak = 0, gridCooldown = 0;      // R40：拼屏探测状态
       var tick = function () {
         if (!camOn) return;
         if (v.readyState >= 2 && v.videoWidth) {
@@ -391,8 +400,30 @@
             } else {
               camOkAt = Date.now();                      // 解码成功但入账失败：也算有活动，错误已由 toast/errBox 呈现
             }
+            if (r.data === lastHit) streak++; else { streak = 1; lastHit = r.data; }
           } else if (Date.now() - camOkAt > 2000) {      // R27：失败不再静默
             $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光";
+          }
+          // R40：拼屏探测——jsQR 单次只解一码；相机凝视拼屏时同一帧连续命中（streak≥3）
+          // 即触发网格批解码；拼屏活跃则短冷却持续探测，非拼屏长冷却（单码用户零额外负担）
+          if (gridCooldown > 0) gridCooldown--;
+          if (r && r.data && streak >= 3 && gridCooldown <= 0 && !done) {
+            var texts = SCAN.decodeImageDataGrids(d.data, c.width, c.height);
+            var fresh = 0;
+            texts.forEach(function (t) {
+              var st2 = onFrame(t, null);
+              if (st2 && !st2.duplicate) fresh++;
+            });
+            if (texts.length >= 2) {
+              gridCooldown = 2;                          // 拼屏活跃：每 ~3 tick 探一次
+              if (fresh > 0) {
+                camOkAt = Date.now();
+                $("camStatus").textContent = "✅ 拼屏一次收 " + fresh + " 帧";
+              }
+            } else {
+              gridCooldown = 30;                         // 非拼屏：长冷却
+            }
+            streak = 0;
           }
         }
         rafId = requestAnimationFrame(tick);

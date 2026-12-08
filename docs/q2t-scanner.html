@@ -10606,6 +10606,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
   const SCALES = [1600, 2400, 3200, 1300, 900];   // R23 档位（长边像素），先快后慢
   const UP_SCALES = [1600];                        // R23-UP：小图上采样目标（受控实验：抗混叠+×1.56 稳定解出；×2/更大模糊反而不稳）
+  const GRID_G = [3, 2, 4];                       // R40：网格假设（3×3 先试：拼屏默认 K=9）
+  const GRID_INSET = 0.05;                        // 各格内缩比例（避开邻码渗入）
 
   function rootJsQR() {
     const j = (typeof jsQR !== "undefined") ? jsQR
@@ -10727,7 +10729,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const text = decodeAt(px.data, px.w, px.h, inv);
       if (text) return text;
     }
-    const m = Math.max(w, h);                        // R23-UP：小图上采样档（抗混叠 → 双线性放大）
+    const m = Math.max(w, h);                        // R23-UP：小图上采样档
     if (m < SCALES[0]) {
       for (let t = 0; t < UP_SCALES.length; t++) {
         if (UP_SCALES[t] <= m) continue;
@@ -10754,6 +10756,55 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return null;
   }
 
+  /** RGBA 裁剪（R40 网格分格用）。 */
+  function cropRGBA(data, w, h, x0, y0, cw, ch) {
+    const out = new Uint8ClampedArray(cw * ch * 4);
+    for (let y = 0; y < ch; y++) {
+      const s = ((y0 + y) * w + x0) * 4;
+      out.set(data.subarray(s, s + cw * 4), y * cw * 4);
+    }
+    return out;
+  }
+
+  /**
+   * 网格批解码（R40）：假设整图为 g×g 拼屏，逐格内缩裁剪 → 每格走完整解码管线。
+   * 返回本图解出的全部帧字符串（已去重；不含整图单码快路径的结果）。
+   */
+  function decodeImageDataGrids(data, w, h) {
+    const out = [], seen = new Set();
+    for (let gi = 0; gi < GRID_G.length; gi++) {
+      const g = GRID_G[gi];
+      const cw = Math.floor(w / g), ch = Math.floor(h / g);
+      if (cw < 80 || ch < 80) continue;
+      let hits = 0;
+      for (let cy = 0; cy < g; cy++) for (let cx = 0; cx < g; cx++) {
+        const inset = Math.round(Math.min(cw, ch) * GRID_INSET);
+        const x0 = cx * cw + inset, y0 = cy * ch + inset;
+        const x1 = (cx + 1) * cw - inset, y1 = (cy + 1) * ch - inset;
+        const ccw = x1 - x0, cch = y1 - y0;
+        if (ccw < 60 || cch < 60) continue;
+        const cell = cropRGBA(data, w, h, x0, y0, ccw, cch);
+        const t = decodeImageData(cell, ccw, cch);
+        if (t && !seen.has(t)) { seen.add(t); out.push(t); hits++; }
+      }
+      if (hits >= 2) break;                        // 命中拼屏布局：停止继续猜其它网格
+    }
+    return out;
+  }
+
+  /**
+   * 多码解码（R40）：整图单码快路径（原 decodeImageData）+ 网格批解码，合并去重。
+   * 单码图：返回 [该帧]（行为与旧管线一致）；拼屏图：一图多帧。
+   */
+  function decodeImageDataMulti(data, w, h) {
+    const out = [], seen = new Set();
+    const single = decodeImageData(data, w, h);
+    if (single) { seen.add(single); out.push(single); }
+    const grids = decodeImageDataGrids(data, w, h);
+    for (const t of grids) if (!seen.has(t)) { seen.add(t); out.push(t); }
+    return out;
+  }
+
   return {
     SCALES: SCALES,
     areaDownscale: areaDownscale,
@@ -10761,6 +10812,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     enhance: enhance,
     decodeAt: decodeAt,
     decodeImageData: decodeImageData,
+    decodeImageDataGrids: decodeImageDataGrids,
+    decodeImageDataMulti: decodeImageDataMulti,
+    cropRGBA: cropRGBA,
   };
 });
 
@@ -11054,10 +11108,18 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       c.height = Math.max(1, Math.round(h * k));
       cctx.drawImage(img, 0, 0, c.width, c.height);
       var d = cctx.getImageData(0, 0, c.width, c.height);
-      var text = SCAN.decodeImageData(d.data, c.width, c.height);   // R23 多尺度+增强
-      if (text) {
-        var st = onFrame(text, f.name);
-        if (st) fileStat(f.name, st.duplicate ? "↩ 重复帧，已忽略" : "✅ 已入账 " + st.have + "/" + st.n);
+      var texts = SCAN.decodeImageDataMulti(d.data, c.width, c.height);   // R40：一图多帧（拼屏图单图收 K 帧）
+      if (texts && texts.length) {
+        var fresh = 0, dup = 0, lastSt = null;
+        texts.forEach(function (t) {
+          var st = onFrame(t, f.name);
+          if (st) { lastSt = st; if (st.duplicate) dup++; else fresh++; }
+        });
+        if (fresh > 0)
+          fileStat(f.name, "✅ " + fresh + " 帧入账 " + (lastSt ? lastSt.have + "/" + lastSt.n : "") +
+                   (texts.length > 1 ? "（拼屏图）" : ""));
+        else if (dup > 0)
+          fileStat(f.name, "↩ 重复帧 " + dup + " 张，已忽略");
       } else {
         fileStat(f.name, "❌ 未识别到二维码（拍照请让码占画面 1/3 以上、正对、避免反光）");
       }
@@ -11092,6 +11154,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       $("camWrap").style.display = "block";
       $("btnCam").style.display = "none";
       $("btnCamStop").style.display = "inline-block";
+  var lastHit = null, streak = 0, gridCooldown = 0;      // R40：拼屏探测状态
       var tick = function () {
         if (!camOn) return;
         if (v.readyState >= 2 && v.videoWidth) {
@@ -11112,8 +11175,30 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             } else {
               camOkAt = Date.now();                      // 解码成功但入账失败：也算有活动，错误已由 toast/errBox 呈现
             }
+            if (r.data === lastHit) streak++; else { streak = 1; lastHit = r.data; }
           } else if (Date.now() - camOkAt > 2000) {      // R27：失败不再静默
             $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光";
+          }
+          // R40：拼屏探测——jsQR 单次只解一码；相机凝视拼屏时同一帧连续命中（streak≥3）
+          // 即触发网格批解码；拼屏活跃则短冷却持续探测，非拼屏长冷却（单码用户零额外负担）
+          if (gridCooldown > 0) gridCooldown--;
+          if (r && r.data && streak >= 3 && gridCooldown <= 0 && !done) {
+            var texts = SCAN.decodeImageDataGrids(d.data, c.width, c.height);
+            var fresh = 0;
+            texts.forEach(function (t) {
+              var st2 = onFrame(t, null);
+              if (st2 && !st2.duplicate) fresh++;
+            });
+            if (texts.length >= 2) {
+              gridCooldown = 2;                          // 拼屏活跃：每 ~3 tick 探一次
+              if (fresh > 0) {
+                camOkAt = Date.now();
+                $("camStatus").textContent = "✅ 拼屏一次收 " + fresh + " 帧";
+              }
+            } else {
+              gridCooldown = 30;                         // 非拼屏：长冷却
+            }
+            streak = 0;
           }
         }
         rafId = requestAnimationFrame(tick);

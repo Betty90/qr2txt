@@ -19,6 +19,8 @@
 
   const SCALES = [1600, 2400, 3200, 1300, 900];   // R23 档位（长边像素），先快后慢
   const UP_SCALES = [1600];                        // R23-UP：小图上采样目标（受控实验：抗混叠+×1.56 稳定解出；×2/更大模糊反而不稳）
+  const GRID_G = [3, 2, 4];                       // R40：网格假设（3×3 先试：拼屏默认 K=9）
+  const GRID_INSET = 0.05;                        // 各格内缩比例（避开邻码渗入）
 
   function rootJsQR() {
     const j = (typeof jsQR !== "undefined") ? jsQR
@@ -140,7 +142,7 @@
       const text = decodeAt(px.data, px.w, px.h, inv);
       if (text) return text;
     }
-    const m = Math.max(w, h);                        // R23-UP：小图上采样档（抗混叠 → 双线性放大）
+    const m = Math.max(w, h);                        // R23-UP：小图上采样档
     if (m < SCALES[0]) {
       for (let t = 0; t < UP_SCALES.length; t++) {
         if (UP_SCALES[t] <= m) continue;
@@ -167,6 +169,55 @@
     return null;
   }
 
+  /** RGBA 裁剪（R40 网格分格用）。 */
+  function cropRGBA(data, w, h, x0, y0, cw, ch) {
+    const out = new Uint8ClampedArray(cw * ch * 4);
+    for (let y = 0; y < ch; y++) {
+      const s = ((y0 + y) * w + x0) * 4;
+      out.set(data.subarray(s, s + cw * 4), y * cw * 4);
+    }
+    return out;
+  }
+
+  /**
+   * 网格批解码（R40）：假设整图为 g×g 拼屏，逐格内缩裁剪 → 每格走完整解码管线。
+   * 返回本图解出的全部帧字符串（已去重；不含整图单码快路径的结果）。
+   */
+  function decodeImageDataGrids(data, w, h) {
+    const out = [], seen = new Set();
+    for (let gi = 0; gi < GRID_G.length; gi++) {
+      const g = GRID_G[gi];
+      const cw = Math.floor(w / g), ch = Math.floor(h / g);
+      if (cw < 80 || ch < 80) continue;
+      let hits = 0;
+      for (let cy = 0; cy < g; cy++) for (let cx = 0; cx < g; cx++) {
+        const inset = Math.round(Math.min(cw, ch) * GRID_INSET);
+        const x0 = cx * cw + inset, y0 = cy * ch + inset;
+        const x1 = (cx + 1) * cw - inset, y1 = (cy + 1) * ch - inset;
+        const ccw = x1 - x0, cch = y1 - y0;
+        if (ccw < 60 || cch < 60) continue;
+        const cell = cropRGBA(data, w, h, x0, y0, ccw, cch);
+        const t = decodeImageData(cell, ccw, cch);
+        if (t && !seen.has(t)) { seen.add(t); out.push(t); hits++; }
+      }
+      if (hits >= 2) break;                        // 命中拼屏布局：停止继续猜其它网格
+    }
+    return out;
+  }
+
+  /**
+   * 多码解码（R40）：整图单码快路径（原 decodeImageData）+ 网格批解码，合并去重。
+   * 单码图：返回 [该帧]（行为与旧管线一致）；拼屏图：一图多帧。
+   */
+  function decodeImageDataMulti(data, w, h) {
+    const out = [], seen = new Set();
+    const single = decodeImageData(data, w, h);
+    if (single) { seen.add(single); out.push(single); }
+    const grids = decodeImageDataGrids(data, w, h);
+    for (const t of grids) if (!seen.has(t)) { seen.add(t); out.push(t); }
+    return out;
+  }
+
   return {
     SCALES: SCALES,
     areaDownscale: areaDownscale,
@@ -174,5 +225,8 @@
     enhance: enhance,
     decodeAt: decodeAt,
     decodeImageData: decodeImageData,
+    decodeImageDataGrids: decodeImageDataGrids,
+    decodeImageDataMulti: decodeImageDataMulti,
+    cropRGBA: cropRGBA,
   };
 });

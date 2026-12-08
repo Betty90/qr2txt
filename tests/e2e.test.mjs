@@ -417,6 +417,35 @@ t("T-SCAN-MID：2× DPR 元素截图（真实工件 fixtures/stage2x-800.png）�
   if (t) eq(JSON.parse(t).v, 4, "工件为 v4 帧");
 });
 
+// ---------- T-GRID（AC20/AC21：拼屏多码，R39-R41，spec §3.11） ----------
+t("T-GRID：renderGrid 拼屏渲染 + SCAN 多码解码逐格全收（K=9，全屏尺寸）", () => {
+  const F = QRGEN.buildFramesFile(randBytes(7000, 0x3311), { name: "拼.bin" });  // ≥9 帧
+  if (F.n < 9) throw new Error("fixture 需 ≥9 帧，实际 " + F.n);
+  const K = 9;
+  const frames = F.qrs.slice(0, K);
+  const grid = QRGEN.renderGrid(frames, 1500, K);     // 全屏拼屏（每码 ≈500px，≥3.9px/模块）
+  const got = SCAN.decodeImageDataMulti(grid.data, 1500, 1500);
+  const want = new Set(F.frames.slice(0, K));
+  let hit = 0;
+  for (const g of got) if (want.has(g)) hit++;
+  eq(hit, K, "单图逐格全收（K 帧）");
+});
+
+t("T-GRID：K=4 拼屏 + 单码图行为零变化", () => {
+  const F = QRGEN.buildFramesFile(randBytes(2600, 0x4422), { name: "拼.bin" });
+  if (F.n < 4) throw new Error("fixture 需 ≥4 帧，实际 " + F.n);
+  const grid = QRGEN.renderGrid(F.qrs.slice(0, 4), 800, 4);
+  const got = SCAN.decodeImageDataMulti(grid.data, 800, 800);
+  const want = new Set(F.frames.slice(0, 4));
+  eq(got.filter(g => want.has(g)).length, 4, "K=4 全收");
+  // 单码图：multi 与单码路径结果一致（不多不少）
+  const single = QRGEN.renderFit(F.qrs[0], 400, 4);
+  const m = SCAN.decodeImageDataMulti(single.data, 400, 400);
+  eq(m.length, 1, "单码图仍只解出 1 帧");
+  eq(m[0], F.frames[0], "帧字符串一致");
+});
+
+
 function readFixturePng(name) {          // 最小 PNG 读取（8-bit RGBA，pako 解 IDAT + 反滤波）
   const buf = readFileSync(new URL("fixtures/" + name, import.meta.url));
   let off = 8, w = 0, h = 0, idat = [];

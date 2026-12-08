@@ -217,9 +217,61 @@
     return (maxN + border * 2) * scale;
   }
 
+  /**
+   * 拼屏渲染（R39/R41）：K 码（g×g，g=√K）铺进 totalSize×totalSize，每码等比缩小为 1/g。
+   * 纯 RGBA（bun/node 可测）；highlight 为格序号（0 起始）时画红框（跳转定位用）。
+   */
+  function renderGrid(qrs, totalSize, K, highlight) {
+    const g = Math.max(1, Math.round(Math.sqrt(K)));
+    const cell = Math.floor(totalSize / g);
+    const data = new Uint8ClampedArray(totalSize * totalSize * 4);
+    data.fill(255);
+    const border = 4;
+    const cnt = Math.min(qrs.length, K);
+    for (let idx = 0; idx < cnt; idx++) {
+      const qr = qrs[idx];
+      const n = qr.getModuleCount();
+      const gap = Math.max(3, Math.round(cell * 0.03));
+      const k = (cell - gap * 2) / (n + border * 2);
+      const ox = (idx % g) * cell + gap, oy = Math.floor(idx / g) * cell + gap;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+        if (!qr.isDark(r, c)) continue;
+        const x0 = ox + Math.round((border + r) * k), x1 = ox + Math.round((border + r + 1) * k);
+        const y0 = oy + Math.round((border + c) * k), y1 = oy + Math.round((border + c + 1) * k);
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const o = (y * totalSize + x) * 4;
+          data[o] = data[o + 1] = data[o + 2] = 0;
+        }
+      }
+    }
+    if (typeof highlight === "number" && highlight >= 0 && highlight < cnt) {   // R39：跳转高亮
+      const bw = Math.max(4, Math.round(cell * 0.035));
+      const gx = (highlight % g) * cell, gy = Math.floor(highlight / g) * cell;
+      const red = function (x, y) {
+        if (x < 0 || y < 0 || x >= totalSize || y >= totalSize) return;
+        const o = (y * totalSize + x) * 4;
+        data[o] = 220; data[o + 1] = 30; data[o + 2] = 30;
+      };
+      for (let y = gy; y < gy + cell; y++) for (let t = 0; t < bw; t++) { red(gx + t, y); red(gx + cell - 1 - t, y); }
+      for (let x = gx; x < gx + cell; x++) for (let t = 0; t < bw; t++) { red(x, gy + t); red(x, gy + cell - 1 - t); }
+    }
+    return { data: data, size: totalSize };
+  }
+
+  /** 拼屏渲染到 canvas（与 renderGrid 同一套数学；putImageData 保证与纯 RGBA 版逐字节一致）。 */
+  function drawGrid(qrs, canvas, totalSize, K, highlight) {
+    const px = renderGrid(qrs, totalSize, K, highlight);
+    canvas.width = canvas.height = totalSize;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(totalSize, totalSize);
+    img.data.set(px.data);
+    ctx.putImageData(img, 0, 0);
+  }
+
   return { init: init, makeQR: makeQR, buildFrames: buildFrames,
            buildFramesSecure: buildFramesSecure,
            buildFramesFile: buildFramesFile, buildFramesFileSecure: buildFramesFileSecure,
            drawQR: drawQR,
-           renderFit: renderFit, drawQRFit: drawQRFit, fitSize: fitSize };
+           renderFit: renderFit, drawQRFit: drawQRFit, fitSize: fitSize,
+           renderGrid: renderGrid, drawGrid: drawGrid };
 });

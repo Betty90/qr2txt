@@ -91,6 +91,12 @@
           <input type="range" id="speed" min="500" max="2000" step="100" value="800">
           <span id="speedVal">800ms</span>
         </span>
+        <span>拼屏
+          <select id="gridK">
+            <option value="1">单码</option><option value="4">2×2</option>
+            <option value="9" selected>3×3</option><option value="16">4×4</option>
+          </select>
+        </span>
         <span>显示大小
           <input type="range" id="qrSize" min="240" max="960" step="20" value="400">
           <span id="qrSizeVal">400px</span>
@@ -101,8 +107,10 @@
       </div>
       <div id="hint">
         用手机打开 <b>q2t-scanner.html</b> 对准屏幕：轮播自动换帧，扫过的帧自动去重，乱序、漏扫都能补。
+        <b>拼屏模式：一屏多码，手机相机/相册一镜收多帧，大文件提速数倍——建议配合「全屏」使用（每格需足够大）。</b>
         文件模式：收齐后手机端直接复原为原文件，可保存/转发（老版扫描器不支持文件帧，需 q2t 新版）。
-        若手机提示缺第 p 页，在上方「跳转」框输入 p 重播该页即可。<b>扫码不畅时：拖大「显示大小」或点「全屏」（自动放大到铺满屏幕）。</b>
+        若手机提示缺第 p 页，在上方「跳转」框输入 p 重播该页（拼屏下会红框标出该帧所在格）。
+        扫码不畅时：拖大「显示大小」或点「全屏」（自动放大到铺满屏幕）。
       </div>
     </div>
   </section>
@@ -195,8 +203,14 @@
       var estTxt = estMin < 1 ? "不足 1 分钟" : "约 " + estMin + " 分钟";
       $("stats").textContent =
         (fileMode ? ((F.v === 4 ? "🔒 加密文件" : "📁 文件") + " " + F.name + " · ") : (F.v === 2 ? "🔒 已加密 · " : "")) +
-        F.n + " 帧 · QR v" + maxV + " · 压缩后 " + (kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : Math.round(kb) + " KB") +
-        " · 预计扫码 " + estTxt + " · CRC " + F.gc + " · 生成 " + dt + "ms";
+        F.n + " 帧 · QR v" + maxV + " · 压缩后 " + (kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : Math.round(kb) + " KB");
+      // R42：拼屏默认自动（生成时按帧数选 K；用户可随时在「拼屏」下拉改）
+      K = F.n < 16 ? 1 : (F.n < 64 ? 4 : 9);
+      $("gridK").value = String(K);
+      hi = -1;
+      var estMinGrid = Math.round(Math.ceil(F.n / K) * parseInt($("speed").value, 10) / 60000);
+      var estGrid = estMinGrid < 1 ? "不足 1 分钟" : "约 " + estMinGrid + " 分钟";
+      $("stats").textContent += " · 拼屏 " + (K > 1 ? K + " 码/屏（预计 " + estGrid + "）" : "单码");
       var warn = $("sizeWarn");
       if (kb > 4096) {                                  // R38：只警告不拒绝（用户决策 2026-12-07）
         warn.textContent = "⚠️ 文件很大（>4MB）：预计扫码超过 1 小时，风险自担。建议拆分或压缩后传输。";
@@ -216,15 +230,30 @@
     }
   });
 
-  // ---------- 展示 ----------
+  // ---------- 展示（R39：K=1 单码 / K>1 拼屏，cur 恒为当前屏首帧索引） ----------
+  var K = 1, hi = -1;      // hi：跳转高亮的格序号（-1 无）
   function show(i) {
-    cur = ((i % F.n) + F.n) % F.n;
-    var disp = fsSize || parseInt($("qrSize").value, 10);   // R31：全屏自动放大优先
-    QRGEN.drawQRFit(F.qrs[cur], $("stage"), disp, 4);
-    $("badge").textContent = (cur + 1) + "/" + F.n;
-    $("frameNo").value = cur + 1;
-    $("gcInfo").textContent = "CRC32 " + F.gc + " · 第 " + (cur + 1) + " 页 / 共 " + F.n + " 页" +
-      " · 每帧自描述，乱序扫描无影响";
+    var idx = ((i % F.n) + F.n) % F.n;
+    if (K > 1) {
+      cur = idx - (idx % K);                          // 对齐到屏首帧
+      var end = Math.min(cur + K, F.n);
+      var disp = fsSize || parseInt($("qrSize").value, 10);
+      QRGEN.drawGrid(F.qrs.slice(cur, end), $("stage"), disp, K, hi);
+      $("badge").textContent = (cur + 1) + "–" + end + "/" + F.n;
+      $("frameNo").value = idx + 1;
+      $("gcInfo").textContent = "CRC32 " + F.gc + " · 第 " + (cur + 1) + "–" + end + " 帧 / 共 " + F.n +
+        " 帧 · 拼屏 " + K + " 码/屏，手机一镜可收多帧" +
+        (hi >= 0 ? " · 红框为跳转目标（第 " + (cur + hi + 1) + " 帧）" : "");
+    } else {
+      cur = idx;
+      hi = -1;
+      var disp2 = fsSize || parseInt($("qrSize").value, 10);
+      QRGEN.drawQRFit(F.qrs[cur], $("stage"), disp2, 4);
+      $("badge").textContent = (cur + 1) + "/" + F.n;
+      $("frameNo").value = cur + 1;
+      $("gcInfo").textContent = "CRC32 " + F.gc + " · 第 " + (cur + 1) + " 页 / 共 " + F.n + " 页" +
+        " · 每帧自描述，乱序扫描无影响";
+    }
   }
 
   // ---------- 轮播 ----------
@@ -232,7 +261,7 @@
     if (playing) return;
     playing = true;
     $("btnPlay").textContent = "⏸ 暂停";
-    timer = setInterval(function () { show(cur + 1); }, parseInt($("speed").value, 10));
+    timer = setInterval(function () { show(cur + (K > 1 ? K : 1)); }, parseInt($("speed").value, 10));
   }
   function pause() {
     if (!playing) return;
@@ -242,11 +271,26 @@
     timer = null;
   }
   $("btnPlay").addEventListener("click", function () { playing ? pause() : play(); });
-  $("btnPrev").addEventListener("click", function () { pause(); show(cur - 1); });
-  $("btnNext").addEventListener("click", function () { pause(); show(cur + 1); });
+  $("btnPrev").addEventListener("click", function () { pause(); hi = -1; show(cur - (K > 1 ? K : 1)); });
+  $("btnNext").addEventListener("click", function () { pause(); hi = -1; show(cur + (K > 1 ? K : 1)); });
   $("btnGo").addEventListener("click", function () {
     var v = parseInt($("frameNo").value, 10);
-    if (v >= 1 && v <= F.n) { pause(); show(v - 1); }      // US4：重播指定帧
+    if (v >= 1 && v <= F.n) {
+      pause();
+      if (K > 1) {                                     // R39：跳转帧号 → 定位所在屏 + 红框高亮该格
+        var idx = v - 1;
+        var base = idx - (idx % K);
+        hi = idx - base;
+        show(base);
+      } else {
+        show(v - 1);                                   // US4：重播指定帧
+      }
+    }
+  });
+  $("gridK").addEventListener("change", function () {   // R42：拼屏切换（实时重绘）
+    K = parseInt(this.value, 10) || 1;
+    hi = -1;
+    if (F) show(cur);
   });
   $("speed").addEventListener("input", function () {
     $("speedVal").textContent = this.value + "ms";
@@ -278,9 +322,34 @@
     if (F) show(cur);
   });
 
-  // ---------- 导出 PNG（R5） ----------
+  // ---------- 导出 PNG（R5 / R41：拼屏模式导出拼屏图） ----------
   $("btnExport").addEventListener("click", function () {
     pause();
+    if (K > 1) {
+      var g = Math.round(Math.sqrt(K));
+      var expCell = 500;                                 // 每码 500px（v24 ≥3.9px/模块，保解码）
+      var total = expCell * g;
+      var sheet = 0, sheets = Math.ceil(F.n / K);
+      function nextSheet() {
+        if (sheet >= sheets) return;
+        var base = sheet * K;
+        var end = Math.min(base + K, F.n);
+        var c = document.createElement("canvas");
+        QRGEN.drawGrid(F.qrs.slice(base, end), c, total, K, -1);   // R41：每图 K 码（尾屏留白）
+        c.toBlob(function (blob) {
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "q2t-sheet-" + (sheet + 1) + "-of-" + sheets + ".png";
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+          sheet++;
+          nextSheet();
+        }, "image/png");
+      }
+      nextSheet();
+      return;
+    }
     var i = 0;
     function next() {
       if (i >= F.n) return;
@@ -289,9 +358,8 @@
       c.toBlob(function (blob) {
         var a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = "qr2txt-" + (i + 1) + "-of-" + F.n + ".png";
+        a.download = "q2t-" + (i + 1) + "-of-" + F.n + ".png";
         document.body.appendChild(a);
-        a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
         i++;
         next();
