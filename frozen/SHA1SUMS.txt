@@ -1,0 +1,4 @@
+2ce48253b83464f61e2338e77283ebcd2dd2573f  frozen/dist-qr2txt-generator.html
+61bc163a2526641bccde4ff9c242388b3149258e  frozen/dist-qr2txt-scanner.html
+47a4b006f7049361491276567d8793b2e306b1ec  frozen/docs-qr2txt-generator.html
+b398e5b2729c1b3a41650bbc196ca9b24fccab99  frozen/docs-qr2txt-scanner.html

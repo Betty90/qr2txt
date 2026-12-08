@@ -29,30 +29,34 @@
 </head>
 <body>
 <div class="wrap">
-<h1>qr2txt · 使用说明</h1>
-<p class="lead">把 PC 上的长文本变成多张二维码，手机扫码自动合并还原。<b>零安装 · 可离线 · 可选口令加密</b>。适用：Windows 7/10/11 · iPhone · Android · 鸿蒙（含 NEXT）。</p>
+<h1>q2t · 使用说明（文本 + 文件传输）</h1>
+<p class="lead">把 PC 上的<b>长文本或文件</b>（docx / xlsx / pdf / zip …）变成多张二维码，手机扫码自动合并还原，文件可直接保存/转发。<b>零安装 · 可离线 · 可选口令加密</b>。适用：Windows 7/10/11 · iPhone · Android · 鸿蒙（含 NEXT）。</p>
 
 <h2>包内文件</h2>
 <table>
 <tr><th>文件</th><th>给谁用</th><th>说明</th></tr>
-<tr><td><code>qr2txt-generator.html</code></td><td>Windows PC</td><td>生成器：文本 → 二维码帧，双击即用</td></tr>
-<tr><td><code>qr2txt-scanner.html</code></td><td>手机</td><td>扫描器：相机 / 相册扫码 → 还原文本</td></tr>
+<tr><td><code>q2t-generator.html</code></td><td>Windows PC</td><td>生成器（新版）：粘贴文本 <b>或拖入文件</b> → 二维码帧，双击即用</td></tr>
+<tr><td><code>q2t-scanner.html</code></td><td>手机</td><td>扫描器（新版）：相机 / 相册扫码 → 还原文本 <b>或复原文件（保存/转发）</b></td></tr>
+<tr><td><code>legacy/qr2txt-*.html</code></td><td>老用户</td><td>旧版（仅文本），与此前分发的文件完全一致，保持不动</td></tr>
 <tr><td><code>docs/</code>（整个文件夹）</td><td>部署用</td><td>PWA 网站包，上传 GitHub 后启用（可选）</td></tr>
-<tr><td><code>交付信息.txt</code></td><td>—</td><td>构建时间、源码版本</td></tr>
+<tr><td><code>BUILD-INFO.txt</code></td><td>—</td><td>构建时间、源码版本</td></tr>
 </table>
+
+<div class="warn"><b>文件传输必看</b>：手机端需用 <code>q2t-scanner.html</code> 新版（老版扫文件帧会提示"需要新版"）。
+小文件（&lt;200KB）体验最佳；二维码带宽有限，<b>1MB 以上的文件扫码会超过十几分钟</b>，请拆分或压缩。</div>
 
 <h2>① 导入 Windows PC</h2>
 <div class="step">
-<span class="no"><b>1.</b></span> 把 <code>qr2txt-generator.html</code> 拷到 PC（U 盘 / 微信文件传输 / 网盘均可）。
+<span class="no"><b>1.</b></span> 把 <code>q2t-generator.html</code> 拷到 PC（U 盘 / 微信文件传输 / 网盘均可）。
 <span class="no"><b>2.</b></span> 双击打开——Win10/11 用自带 Edge，Win7 需 Chrome 109 或 Firefox ESR 115。
-<span class="no"><b>3.</b></span> 粘贴文本 →（可选）填密码 → 点「生成二维码」→ 自动全屏轮播，手机对屏扫描即可。
+<span class="no"><b>3.</b></span> 粘贴文本 <b>或把文件拖进窗口</b> →（可选）填密码 → 点「生成二维码」→ 自动轮播，手机对屏扫描即可。
 </div>
 <p class="tip">无需安装任何软件；断网完全可用；文本不出这台电脑。</p>
 
 <h2>② 安装到 iPhone</h2>
 <div class="step">
 <b>方式一：本地文件（立即可用，相册模式）</b>
-<span class="no"><b>1.</b></span> 在 Mac/PC 上把 <code>qr2txt-scanner.html</code> 通过 <b>AirDrop</b>（或微信/网盘）发到 iPhone。
+<span class="no"><b>1.</b></span> 在 Mac/PC 上把 <code>q2t-scanner.html</code> 通过 <b>AirDrop</b>（或微信/网盘）发到 iPhone。
 <span class="no"><b>2.</b></span> 收到后选「存储到“文件”」→ 存到「我的 iPhone」任意位置。
 <span class="no"><b>3.</b></span> 打开「文件」App → 点开该文件 → 页面即运行。<b>相册批量识别</b>完全可用。
 </div>
@@ -71,11 +75,12 @@
 
 <h2>日常使用（三步）</h2>
 <div class="step">
-<b>PC</b>：粘贴文本 → 生成 → 全屏播放（可调速度 / 步进 / 跳转重播）；
+<b>PC</b>：粘贴文本 / 拖入文件 → 生成 → 播放（可调速度 / 步进 / 跳转重播 / 全屏放大）；
 <b>手机</b>：对准屏幕自动逐帧收集（进度 n/N，重复扫无影响，乱序漏扫都能补）；
-收齐自动合并 → <b>复制全文 / 保存 .txt</b>。5,000 字约 10 帧、十几秒扫完。
+收齐自动合并 → 文本：<b>复制 / 保存 .txt</b>；文件：<b>转发分享 / 保存 / 预览</b>。5,000 字约 10 帧、十几秒扫完。
 </div>
-<p class="tip">异地场景：PC「导出全部 PNG」→ 微信<b>发原图</b>或打印 → 对方存相册 → 扫描器多选识别。<b>缺帧时手机会显示"缺第 p 页"</b>——回 PC 在「跳转」框输入同一个数字 p 重播该页补扫（页号与生成器角标一致）。</p>
+<p class="tip">文件复原后点「转发 / 分享」——iPhone 上可直接呼出微信发送给朋友；微信 iOS 若「保存文件」无反应，点「预览保存」走内建预览器。<b>缺帧时手机会显示"缺第 p 页"</b>——回 PC 在「跳转」框输入同一个数字 p 重播该页补扫（页号与生成器角标一致）。</p>
+<p class="tip">异地场景：PC「导出全部 PNG」→ 微信<b>发原图</b>或打印 → 对方存相册 → 扫描器多选识别。</p>
 
 <h2>口令加密（v2）</h2>
 <div class="step">生成器密码框<b>留空 = 明文</b>（任何人扫码可读）；<b>填写口令 = 加密帧</b>（AES-256-GCM），扫码方需输入相同口令才能还原，错口令可无限重试、绝不输出半文。口令请另行告知对方（电话/口头），二维码里不携带口令。</div>

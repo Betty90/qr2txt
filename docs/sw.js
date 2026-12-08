@@ -1,6 +1,7 @@
-// qr2txt service worker：缓存优先，首次访问后完全离线
-var CACHE = "qr2txt-v1";
-var ASSETS = ["./", "./index.html", "./qr2txt-generator.html", "./qr2txt-scanner.html",
+// qr2txt/q2t service worker：缓存优先，首次访问后完全离线
+var CACHE = "qr2txt-v2";
+var ASSETS = ["./", "./index.html", "./q2t-generator.html", "./q2t-scanner.html",
+              "./qr2txt-generator.html", "./qr2txt-scanner.html",
               "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); })

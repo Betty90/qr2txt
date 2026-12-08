@@ -207,6 +207,7 @@
     const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: iv }, key, stream));
     const gc = hex8(crc32(stream));                   // R30：gc = 填充后明文的 CRC
     const F = packStream(ct, chunk, 4, { es: b64enc(salt), ev: b64enc(iv), ek: ITER }, gc);
+    F.name = name; F.size = bytes.length; F.fgc = hex8(crc32(bytes));
     return F;
   }
   /** 复合流 = [u32 BE: manifestLen][manifest JSON UTF-8][file bytes]（spec §10.1）。 */

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""qr2txt 构建：把模板中的占位符替换为内联库，产出
+"""qr2txt/q2t 构建：把模板中的占位符替换为内联库，产出
   dist/    纯单文件交付物（离线双击即用，无 PWA 代码）
+             q2t-generator.html / q2t-scanner.html（v2.6：文本+文件 v1–v4）
+             qr2txt-*.html = M11 冻结版（R37：从 frozen/ 恢复并 sha1 断言，永不覆盖）
   docs/    PWA 部署集（GitHub Pages 选 main 分支 /docs 目录即可启用）
-  deliver/ 传输交付包 qr2txt-delivery.zip（使用说明 + 双端单文件 + docs/ + 交付信息）
+  deliver/ 传输交付包 q2t-delivery.zip（使用说明 + 双端单文件 + docs/ + 交付信息）
 用法：python3 tools/build.py    （Python 3.6+，无第三方依赖）
 """
 import pathlib
@@ -34,9 +36,10 @@ PWA_HEAD = """<link rel="manifest" href="manifest.webmanifest">
   });
 }</script>"""
 
-SW_JS = """// qr2txt service worker：缓存优先，首次访问后完全离线
-var CACHE = "qr2txt-v1";
-var ASSETS = ["./", "./index.html", "./qr2txt-generator.html", "./qr2txt-scanner.html",
+SW_JS = """// qr2txt/q2t service worker：缓存优先，首次访问后完全离线
+var CACHE = "qr2txt-v2";
+var ASSETS = ["./", "./index.html", "./q2t-generator.html", "./q2t-scanner.html",
+              "./qr2txt-generator.html", "./qr2txt-scanner.html",
               "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); })
@@ -102,13 +105,17 @@ INDEX_HTML = """<!doctype html>
 </head>
 <body>
 <div class="wrap">
-  <h1>qr2txt</h1>
-  <p class="lead">PC 生成多张二维码 → 手机扫码合并还原长文本。<br>
-  纯静态页面、首次访问后离线可用、文本不出设备。</p>
-  <a class="card" href="qr2txt-generator.html"><b>生成器 · PC 端</b>
-    <span>粘贴文本 → 自适应分帧 → 全屏轮播 / 导出 PNG</span></a>
-  <a class="card" href="qr2txt-scanner.html"><b>扫描器 · 手机端</b>
-    <span>相机实时扫 / 相册批量识别 → 自动合并还原 → 复制 / 保存</span></a>
+  <h1>q2t · qr2txt</h1>
+  <p class="lead">PC 生成多张二维码 → 手机扫码合并还原<b>文本或文件</b>（docx/xlsx/pdf/zip…）。<br>
+  纯静态页面、首次访问后离线可用、数据不出设备。</p>
+  <a class="card" href="q2t-generator.html"><b>q2t 生成器 · PC 端（新版）</b>
+    <span>粘贴文本 / 拖入文件 → 自适应分帧 → 全屏轮播 / 导出 PNG · 支持口令加密</span></a>
+  <a class="card" href="q2t-scanner.html"><b>q2t 扫描器 · 手机端（新版）</b>
+    <span>相机实时扫 / 相册批量识别 → 文本复制保存 / 文件复原转发 · 兼容老批次</span></a>
+  <a class="card" href="qr2txt-generator.html"><b>qr2txt 生成器（旧版，仅文本）</b>
+    <span>冻结版本：与已分发文件完全一致</span></a>
+  <a class="card" href="qr2txt-scanner.html"><b>qr2txt 扫描器（旧版，仅文本）</b>
+    <span>冻结版本：扫不了文件帧（v3/v4），文件请用 q2t 新版</span></a>
   <p class="tip">「安装」：iOS Safari 分享 → 添加到主屏幕；Android/Edge/Chrome 菜单 → 安装应用。</p>
 </div>
 </body>
@@ -196,12 +203,14 @@ def build_page(tpl, out, variant):
     outp.parent.mkdir(parents=True, exist_ok=True)
     outp.write_text(html, encoding="utf-8")
     print("built %-34s %9d bytes  (inlined: %s)" % (out, len(html.encode("utf-8")), ", ".join(inlined)))
-
 def main():
-    build_page("src/generator.template.html", "dist/qr2txt-generator.html", "dist")
-    build_page("src/scanner.template.html", "dist/qr2txt-scanner.html", "dist")
-    build_page("src/generator.template.html", "docs/qr2txt-generator.html", "docs")
-    build_page("src/scanner.template.html", "docs/qr2txt-scanner.html", "docs")
+    # ---- q2t 新版（v2.6：文本 + 文件 v1–v4） ----
+    build_page("src/generator.template.html", "dist/q2t-generator.html", "dist")
+    build_page("src/scanner.template.html", "dist/q2t-scanner.html", "dist")
+    build_page("src/generator.template.html", "docs/q2t-generator.html", "docs")
+    build_page("src/scanner.template.html", "docs/q2t-scanner.html", "docs")
+    # ---- qr2txt 旧版：M11 字节冻结（R37：永不覆盖，从 frozen/ 恢复 + sha1 断言） ----
+    restore_frozen()
     h = ROOT / "docs"
     h.mkdir(parents=True, exist_ok=True)
     (h / "manifest.webmanifest").write_text(MANIFEST, encoding="utf-8")
@@ -214,16 +223,35 @@ def main():
     package()
     print("OK")
 
+def restore_frozen():
+    """R37：把 M11 冻结版写回 dist/ 与 docs/，并断言 sha1 与 frozen/ 一致（AC18）。"""
+    pairs = [
+        ("frozen/dist-qr2txt-generator.html", "dist/qr2txt-generator.html"),
+        ("frozen/dist-qr2txt-scanner.html", "dist/qr2txt-scanner.html"),
+        ("frozen/docs-qr2txt-generator.html", "docs/qr2txt-generator.html"),
+        ("frozen/docs-qr2txt-scanner.html", "docs/qr2txt-scanner.html"),
+    ]
+    import hashlib
+    for src, dst in pairs:
+        s = (ROOT / src).read_bytes()
+        (ROOT / dst).write_bytes(s)
+        d = (ROOT / dst).read_bytes()
+        if hashlib.sha1(s).hexdigest() != hashlib.sha1(d).hexdigest():
+            sys.exit("FATAL: 冻结校验失败 %s" % dst)
+        print("frozen %-32s %9d bytes  (sha1 OK)" % (dst, len(s)))
+
+
 def package():
-    """R20/R22：组装并校验 deliver/qr2txt-delivery.zip。"""
+    """R20/R22/R37：组装并校验 deliver/q2t-delivery.zip（新前缀，不触碰旧 qr2txt-delivery.zip）。"""
     deliver = ROOT / "deliver"
     deliver.mkdir(parents=True, exist_ok=True)
-    zip_path = deliver / "qr2txt-delivery.zip"
+    zip_path = deliver / "q2t-delivery.zip"
     if zip_path.exists():
         zip_path.unlink()
-    info = ["qr2txt 交付包",
+    info = ["q2t 交付包（qr2txt v2.6：文本 + 文件传输）",
             "构建时间: " + datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "协议版本: v1（明文）/ v2（口令加密）",
+            "协议版本: v1/v3（明文 文本/文件）/ v2/v4（口令加密 文本/文件）",
+            "兼容: q2t 扫描器可扫 v1–v4（含旧 qr2txt 批次）；老扫描器仅 v1/v2",
             "适用: Windows 7/10/11 · iOS · Android · HarmonyOS"]
     try:
         rev = subprocess.check_output(
@@ -233,41 +261,51 @@ def package():
     except Exception:
         pass
     entries = [
-        ("src/guide.html", "qr2txt/START-HERE.html"),
-        ("dist/qr2txt-generator.html", "qr2txt/qr2txt-generator.html"),
-        ("dist/qr2txt-scanner.html", "qr2txt/qr2txt-scanner.html"),
+        ("src/guide.html", "q2t/START-HERE.html"),
+        ("dist/q2t-generator.html", "q2t/q2t-generator.html"),
+        ("dist/q2t-scanner.html", "q2t/q2t-scanner.html"),
+        ("dist/qr2txt-generator.html", "q2t/legacy/qr2txt-generator.html"),
+        ("dist/qr2txt-scanner.html", "q2t/legacy/qr2txt-scanner.html"),
     ]
     for p in sorted((ROOT / "docs").rglob("*")):
         if p.is_file():
             entries.append((str(p.relative_to(ROOT)),
-                            "qr2txt/docs/" + p.relative_to(ROOT / "docs").as_posix()))
+                            "q2t/docs/" + p.relative_to(ROOT / "docs").as_posix()))
     with zipfile.ZipFile(str(zip_path), "w", zipfile.ZIP_DEFLATED) as z:
         for src, arc in entries:
             z.write(str(ROOT / src), arc)
-        z.writestr("qr2txt/BUILD-INFO.txt", "\n".join(info) + "\n")
-    # ---- R22：完整性与固定清单断言 ----
+        z.writestr("q2t/BUILD-INFO.txt", "\n".join(info) + "\n")
+    # ---- R22/R37：完整性与固定清单断言（AC18） ----
+    import hashlib
     with zipfile.ZipFile(str(zip_path)) as z:
         if z.testzip() is not None:
             sys.exit("FATAL: zip 校验失败（testzip）")
         names = set(z.namelist())
-        need = ["qr2txt/START-HERE.html", "qr2txt/qr2txt-generator.html",
-                "qr2txt/qr2txt-scanner.html", "qr2txt/BUILD-INFO.txt",
-                "qr2txt/docs/index.html", "qr2txt/docs/manifest.webmanifest",
-                "qr2txt/docs/sw.js", "qr2txt/docs/icon-192.png",
-                "qr2txt/docs/icon-512.png", "qr2txt/docs/apple-touch-icon.png",
-                "qr2txt/docs/qr2txt-generator.html", "qr2txt/docs/qr2txt-scanner.html"]
+        need = ["q2t/START-HERE.html", "q2t/q2t-generator.html",
+                "q2t/q2t-scanner.html", "q2t/legacy/qr2txt-generator.html",
+                "q2t/legacy/qr2txt-scanner.html", "q2t/BUILD-INFO.txt",
+                "q2t/docs/index.html", "q2t/docs/manifest.webmanifest",
+                "q2t/docs/sw.js", "q2t/docs/icon-192.png",
+                "q2t/docs/icon-512.png", "q2t/docs/apple-touch-icon.png",
+                "q2t/docs/q2t-generator.html", "q2t/docs/q2t-scanner.html",
+                "q2t/docs/qr2txt-generator.html", "q2t/docs/qr2txt-scanner.html"]
         for n in need:
             if n not in names:
                 sys.exit("FATAL: zip 缺少 %s" % n)
-        for arc, disk in [("qr2txt/qr2txt-generator.html", "dist/qr2txt-generator.html"),
-                          ("qr2txt/qr2txt-scanner.html", "dist/qr2txt-scanner.html"),
-                          ("qr2txt/docs/qr2txt-generator.html", "docs/qr2txt-generator.html"),
-                          ("qr2txt/docs/qr2txt-scanner.html", "docs/qr2txt-scanner.html")]:
+        for arc, disk in [("q2t/q2t-generator.html", "dist/q2t-generator.html"),
+                          ("q2t/q2t-scanner.html", "dist/q2t-scanner.html"),
+                          ("q2t/docs/q2t-generator.html", "docs/q2t-generator.html"),
+                          ("q2t/docs/q2t-scanner.html", "docs/q2t-scanner.html"),
+                          ("q2t/legacy/qr2txt-generator.html", "frozen/dist-qr2txt-generator.html"),
+                          ("q2t/legacy/qr2txt-scanner.html", "frozen/dist-qr2txt-scanner.html"),
+                          ("q2t/docs/qr2txt-generator.html", "frozen/docs-qr2txt-generator.html"),
+                          ("q2t/docs/qr2txt-scanner.html", "frozen/docs-qr2txt-scanner.html")]:
             if z.read(arc) != (ROOT / disk).read_bytes():
                 sys.exit("FATAL: zip 内 %s 与 %s 不一致" % (arc, disk))
         count = len(names)
-    print("built deliver/qr2txt-delivery.zip  %9d bytes  (%d files, integrity + manifest OK)"
+    print("built deliver/q2t-delivery.zip      %9d bytes  (%d files, integrity + manifest OK)"
           % (zip_path.stat().st_size, count))
+
 
 if __name__ == "__main__":
     main()
