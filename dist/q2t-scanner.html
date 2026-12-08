@@ -11166,7 +11166,16 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       $("camWrap").style.display = "block";
       $("btnCam").style.display = "none";
       $("btnCamStop").style.display = "inline-block";
-  var lastHit = null, streak = 0, gridCooldown = 0, camFailAt = 0;      // R40：拼屏探测状态（含失败路径计时）
+      var resTimer = setInterval(function () {             // R40c：启动后显示实际分辨率（微信内核诊断）
+        if (!camOn) { clearInterval(resTimer); return; }
+        if (v.videoWidth) {
+          camRes = v.videoWidth + "×" + v.videoHeight;
+          $("camStatus").textContent = "相机已启动 · " + camRes +
+            (v.videoHeight < 900 ? " · 分辨率偏低：拼屏识别受限，建议「拍照 → 相册批量」" : " · 拼屏可用");
+          clearInterval(resTimer);
+        }
+      }, 200);
+  var camRes = "";                                         // R40c：实际相机分辨率（微信内核可能给低于请求的流）
       var tick = function () {
         if (!camOn) return;
         if (v.readyState >= 2 && v.videoWidth) {
@@ -11192,7 +11201,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           } else {
             if (!camFailAt) camFailAt = Date.now();     // R40d：连续失败计时（拼屏凝视时单码可能全败）
             if (Date.now() - camOkAt > 2000) {          // R27：失败不再静默
-              $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光";
+              $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光" + (camRes ? "（相机 " + camRes + "）" : "");
             }
           }
           // R40：拼屏探测——(成功路径) jsQR 单次只解一码，同帧连续命中 streak≥3；
@@ -11322,7 +11331,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     toast("已清空，可重新扫码");
   });
 
-  try { document.getElementById("bld").textContent = "bd171039"; } catch (e) {}   // 构建号（缓存核对用）
+  try { document.getElementById("bld").textContent = "babbca41"; } catch (e) {}   // 构建号（缓存核对用）
   updateProgress();
 })();
 </script>
