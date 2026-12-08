@@ -18,6 +18,7 @@
   "use strict";
 
   const SCALES = [1600, 2400, 3200, 1300, 900];   // R23 档位（长边像素），先快后慢
+  const UP_SCALES = [1600];                        // R23-UP：小图上采样目标（受控实验：抗混叠+×1.56 稳定解出；×2/更大模糊反而不稳）
 
   function rootJsQR() {
     const j = (typeof jsQR !== "undefined") ? jsQR
@@ -42,6 +43,46 @@
       }
       const o = (y * nw + x) * 4;
       out[o] = R / n; out[o + 1] = G / n; out[o + 2] = B / n; out[o + 3] = 255;
+    }
+    return { data: out, w: nw, h: nh };
+  }
+  /** 3×3 均值滤波（R23-UP 抗混叠预滤波）：锐利小模块在 ~2.5px/模块时混叠使 jsQR 失败，
+   *  轻微模糊把模块边界变为灰渐变后可解（WebP 压缩天然具备此效果，截图无）。 */
+  function boxBlur3(data, w, h) {
+    const out = new Uint8ClampedArray(data.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      for (let c = 0; c < 4; c++) {
+        let sum = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const yy = y + dy, xx = x + dx;
+          if (yy < 0 || yy >= h || xx < 0 || xx >= w) continue;
+          sum += data[(yy * w + xx) * 4 + c]; n++;
+        }
+        out[o + c] = sum / n;
+      }
+    }
+    return out;
+  }
+  /** 双线性上采样（R23-UP）：小图里的低阈值 QR 需要更高采样密度（canvas/浏览器同理）。 */
+  function bilinearUpscale(data, w, h, nw, nh) {
+    const out = new Uint8ClampedArray(nw * nh * 4);
+    for (let y = 0; y < nh; y++) {
+      const sy = Math.min(h - 1, (y + 0.5) * h / nh - 0.5);
+      const y0 = Math.max(0, Math.floor(sy)), y1 = Math.min(h - 1, y0 + 1);
+      const fy = sy - y0;
+      for (let x = 0; x < nw; x++) {
+        const sx = Math.min(w - 1, (x + 0.5) * w / nw - 0.5);
+        const x0 = Math.max(0, Math.floor(sx)), x1 = Math.min(w - 1, x0 + 1);
+        const fx = sx - x0;
+        const o = (y * nw + x) * 4;
+        for (let c = 0; c < 4; c++) {
+          const p00 = data[(y0 * w + x0) * 4 + c], p10 = data[(y0 * w + x1) * 4 + c];
+          const p01 = data[(y1 * w + x0) * 4 + c], p11 = data[(y1 * w + x1) * 4 + c];
+          out[o + c] = p00 * (1 - fx) * (1 - fy) + p10 * fx * (1 - fy) +
+                       p01 * (1 - fx) * fy + p11 * fx * fy;
+        }
+      }
     }
     return { data: out, w: nw, h: nh };
   }
@@ -82,7 +123,13 @@
    * 不会修改调用方传入的 data。
    */
   function decodeImageData(data, w, h) {
-    for (let s = 0; s < SCALES.length; s++) {
+    let triedOriginal = false;
+    for (let s = 0; s < SCALES.length; s++) {        // R23 降采样档（大图场景）
+      const k = Math.min(1, SCALES[s] / Math.max(w, h));
+      if (k >= 1) {                                   // 小图：该档=原图，只试一次
+        if (triedOriginal) continue;
+        triedOriginal = true;
+      }
       let px = areaDownscale(data, w, h, SCALES[s]);
       if (px.data === data) {
         const copy = new Uint8ClampedArray(data);
@@ -93,12 +140,37 @@
       const text = decodeAt(px.data, px.w, px.h, inv);
       if (text) return text;
     }
+    const m = Math.max(w, h);                        // R23-UP：小图上采样档（抗混叠 → 双线性放大）
+    if (m < SCALES[0]) {
+      for (let t = 0; t < UP_SCALES.length; t++) {
+        if (UP_SCALES[t] <= m) continue;
+        const nw = Math.round(w * UP_SCALES[t] / m), nh = Math.round(h * UP_SCALES[t] / m);
+        const up = bilinearUpscale(boxBlur3(data, w, h), w, h, nw, nh);
+        enhance(up.data, up.w, up.h);
+        const text = decodeAt(up.data, up.w, up.h, "attemptBoth");
+        if (text) return text;
+      }
+    }
+
+    // R23-MID：末档兜底——中等尺寸图（如 2× DPR 元素截图）全部既有档均为 k=1 原图，
+    // 若原图有 CSS 放大插值伪影则全部失败；×0.7 均值降采样可消除伪影（真实工件实验：
+    // 800×800 工件原图 ❌、×0.7=560 ✅；500/600/700 亦 ✅，取 0.7 兼顾速度与成功率）。
+    if (w * h > 0) {
+      const nw = Math.round(w * 0.7), nh = Math.round(h * 0.7);
+      if (nw > 0 && nh > 0 && (nw !== w || nh !== h)) {
+        const ds = areaDownscale(data, w, h, Math.max(nw, nh));
+        enhance(ds.data, ds.w, ds.h);
+        const text = decodeAt(ds.data, ds.w, ds.h, "attemptBoth");
+        if (text) return text;
+      }
+    }
     return null;
   }
 
   return {
     SCALES: SCALES,
     areaDownscale: areaDownscale,
+    bilinearUpscale: bilinearUpscale,
     enhance: enhance,
     decodeAt: decodeAt,
     decodeImageData: decodeImageData,

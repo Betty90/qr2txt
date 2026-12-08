@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<title>qr2txt 生成器 · PC 端（离线）</title>
+<title>q2t 生成器 · PC 端（文本/文件 → 二维码，离线）</title>
 <style>
   :root { --ink:#1a1c2e; --bg:#f4f5fa; --acc:#0e6efc; --line:#e2e4ee; }
   * { box-sizing: border-box; }
@@ -42,12 +42,24 @@
 </head>
 <body>
 <header>
-  <h1>qr2txt 生成器</h1><span class="tag">PC 端 · 离线 · Win7/10/11</span>
+  <h1>q2t 生成器</h1><span class="tag">PC 端 · 离线 · Win7/10/11</span>
   <span class="sub">长文本 → 多张二维码，手机端扫码合并还原原文</span>
 </header>
 <main>
   <section id="inputPane">
     <textarea id="txt" placeholder="粘贴或输入要传输的文本（中文、英文、emoji 均可）……"></textarea>
+    <div id="dropZone" style="margin-top:10px; padding:16px; border:2px dashed #a8b3c9; border-radius:10px;
+         text-align:center; color:#5a657d; font-size:14px; background:#f8f9fc;">
+      拖入文件按<b>文件模式</b>传输（docx / xlsx / pdf / zip …），或
+      <label class="file" style="cursor:pointer; color:#0e6efc; text-decoration:underline;">
+        点击选择文件<input type="file" id="anyFile" style="display:none"></label>
+      ；粘贴文本则按文本模式。
+    </div>
+    <div id="fileChip" style="display:none; margin-top:10px; padding:10px 14px; border:1px solid #c9d8f0;
+         border-radius:8px; background:#eef4ff; font-size:14px;">
+      📁 <b id="fileName"></b> <span id="fileSize" style="color:#5a657d;"></span>
+      <button id="btnClearFile" class="sec" style="margin-left:10px;">取消文件，改用文本</button>
+    </div>
     <div class="row">
       <button id="btnGen">生成二维码</button>
       <label class="file">导入 .txt<input type="file" id="file" accept=".txt,text/plain"></label>
@@ -66,6 +78,7 @@
       <div id="badge">–/–</div>
       <canvas id="stage" width="10" height="10"></canvas>
       <div id="gcInfo"></div>
+      <div id="sizeWarn" style="display:none; margin-top:6px; color:#b45309; font-size:13px; font-weight:600;"></div>
       <div class="row" style="justify-content:center">
         <button id="btnPrev" class="sec">◀ 上一帧</button>
         <button id="btnPlay">▶ 播放</button>
@@ -79,15 +92,16 @@
           <span id="speedVal">800ms</span>
         </span>
         <span>显示大小
-          <input type="range" id="qrSize" min="300" max="960" step="20" value="480">
-          <span id="qrSizeVal">480px</span>
+          <input type="range" id="qrSize" min="240" max="960" step="20" value="400">
+          <span id="qrSizeVal">400px</span>
         </span>
         <button id="btnFull" class="sec">全屏</button>
         <button id="btnExport" class="sec">导出全部 PNG</button>
         <button id="btnBack" class="sec">← 重新编辑</button>
       </div>
       <div id="hint">
-        用手机打开 <b>qr2txt-scanner.html</b> 对准屏幕：轮播自动换帧，扫过的帧自动去重，乱序、漏扫都能补。
+        用手机打开 <b>q2t-scanner.html</b> 对准屏幕：轮播自动换帧，扫过的帧自动去重，乱序、漏扫都能补。
+        文件模式：收齐后手机端直接复原为原文件，可保存/转发（老版扫描器不支持文件帧，需 q2t 新版）。
         若手机提示缺第 p 页，在上方「跳转」框输入 p 重播该页即可。<b>扫码不畅时：拖大「显示大小」或点「全屏」（自动放大到铺满屏幕）。</b>
       </div>
     </div>
@@ -101,7 +115,54 @@
   function $(id) { return document.getElementById(id); }
 
   // ---------- 输入 ----------
-  $("file").addEventListener("change", function () {
+  // ---------- 文件模式（R33：拖入/选择文件 → v3/v4 帧组） ----------
+  var fileMode = null;   // {bytes, name, mime}；null = 文本模式
+  function fmtSize(n) {
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : (n / 1024).toFixed(1) + " KB";
+  }
+  function setFile(f) {
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      fileMode = { bytes: new Uint8Array(rd.result), name: f.name, mime: f.type || "" };
+      $("fileName").textContent = f.name;
+      $("fileSize").textContent = "（" + fmtSize(rd.result.byteLength) + "，将按文件模式传输）";
+      $("fileChip").style.display = "block";
+      $("dropZone").style.display = "none";
+      $("txt").placeholder = "已选择文件（见上方蓝色条）；粘贴文本前请先「取消文件」。";
+    };
+    rd.readAsArrayBuffer(f);
+  }
+  $("anyFile").addEventListener("change", function () { setFile(this.files && this.files[0]); });
+  $("btnClearFile").addEventListener("click", function () {
+    fileMode = null;
+    $("fileChip").style.display = "none";
+    $("dropZone").style.display = "block";
+    $("anyFile").value = "";
+    $("txt").placeholder = "粘贴或输入要传输的文本（中文、英文、emoji 均可）……";
+  });
+  var dz = $("dropZone");
+  ["dragenter", "dragover"].forEach(function (ev) {
+    dz.addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); dz.style.background = "#e8f0fe"; dz.style.borderColor = "#0e6efc"; });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    dz.addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); dz.style.background = "#f8f9fc"; dz.style.borderColor = "#a8b3c9"; });
+  });
+  dz.addEventListener("drop", function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) setFile(f);
+  });
+  // 页面级兜底：拖到窗口任意位置也接收（R33"拖入窗口"）
+  ["dragover", "drop"].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.preventDefault(); });
+  });
+  document.addEventListener("drop", function (e) {
+    if (dz.style.display === "none") return;         // 已在文件模式则忽略
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) setFile(f);
+  });
+
+  $("file").addEventListener("change", function () {   // 导入 .txt → 文本模式
     var f = this.files && this.files[0];
     if (!f) return;
     var rd = new FileReader();
@@ -115,16 +176,37 @@
     try {
       var t0 = Date.now();
       var pw = $("pwd").value;
-      F = pw ? await QRGEN.buildFramesSecure($("txt").value, { password: pw })
-             : QRGEN.buildFrames($("txt").value);
+      if (fileMode) {
+        F = pw ? await QRGEN.buildFramesFileSecure(fileMode.bytes,
+                     { name: fileMode.name, mime: fileMode.mime, password: pw })
+               : await QRGEN.buildFramesFile(fileMode.bytes,
+                     { name: fileMode.name, mime: fileMode.mime });
+      } else {
+        F = pw ? await QRGEN.buildFramesSecure($("txt").value, { password: pw })
+               : QRGEN.buildFrames($("txt").value);
+      }
       var dt = Date.now() - t0;
       var maxV = Math.max.apply(null, F.versions);
-      F.dispSize = QRGEN.fitSize(F.qrs, 8, 4);          // R26：等大显示（全部帧同一画布边长）
-      F.expSize = QRGEN.fitSize(F.qrs, 12, 4);          // R26：导出同规则（×12 高清）
+      F.expSize = QRGEN.fitSize(F.qrs, 12, 4);          // R26：导出（×12 高清）；显示走 qrSize 滑杆（R31/R32）
       $("inputPane").style.display = "none";
       $("player").style.display = "block";
-      $("stats").textContent = (F.v === 2 ? "🔒 已加密 · " : "") + F.n + " 帧 · QR v" + maxV +
-        " · CRC " + F.gc + " · 生成 " + dt + "ms";
+      var kb = F.n * F.chunk / 1024;                    // 压缩后传输流大小（≈deflated+填充）
+      var estMin = Math.round(F.n * parseInt($("speed").value, 10) / 60000);
+      var estTxt = estMin < 1 ? "不足 1 分钟" : "约 " + estMin + " 分钟";
+      $("stats").textContent =
+        (fileMode ? ((F.v === 4 ? "🔒 加密文件" : "📁 文件") + " " + F.name + " · ") : (F.v === 2 ? "🔒 已加密 · " : "")) +
+        F.n + " 帧 · QR v" + maxV + " · 压缩后 " + (kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : Math.round(kb) + " KB") +
+        " · 预计扫码 " + estTxt + " · CRC " + F.gc + " · 生成 " + dt + "ms";
+      var warn = $("sizeWarn");
+      if (kb > 4096) {                                  // R38：只警告不拒绝（用户决策 2026-12-07）
+        warn.textContent = "⚠️ 文件很大（>4MB）：预计扫码超过 1 小时，风险自担。建议拆分或压缩后传输。";
+        warn.style.display = "block";
+      } else if (kb > 400) {
+        warn.textContent = "⚠️ 文件偏大：预计扫码 " + estTxt + "，期间请保持手机对准屏幕。";
+        warn.style.display = "block";
+      } else {
+        warn.style.display = "none";
+      }
       show(0);
       play();               // 生成后直接进入轮播（US1）
     } catch (e) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>qr2txt 扫描器 · 手机端（离线）</title>
+<title>q2t 扫描器 · 手机端（文本/文件，离线）</title>
 <style>
   :root { --ink:#1a1c2e; --bg:#f4f5fa; --acc:#0e6efc; --line:#e2e4ee; --ok:#0a7d28; --err:#c00017; }
   * { box-sizing: border-box; }
@@ -55,7 +55,7 @@
 </head>
 <body>
 <header>
-  <h1>qr2txt 扫描器</h1><span class="tag">手机端 · 离线</span>
+  <h1>q2t 扫描器</h1><span class="tag">手机端 · 离线</span>
 </header>
 <main>
   <div id="errBox"></div>
@@ -110,6 +110,23 @@
     <div style="display:flex; gap:10px; margin-top:12px">
       <button id="btnCopy" disabled>复制全文</button>
       <button id="btnSave" disabled>保存 .txt</button>
+    </div>
+    <div id="fileCard" style="display:none">
+      <div style="display:flex; align-items:center; gap:10px; margin:8px 0 4px;">
+        <span style="font-size:34px;">📁</span>
+        <div>
+          <div style="font-weight:700; word-break:break-all;" id="fileName"></div>
+          <div style="color:#5a657d; font-size:13px;" id="fileMeta"></div>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; margin-top:12px; flex-wrap:wrap;">
+        <button id="btnShareFile">转发 / 分享文件</button>
+        <button id="btnSaveFile" class="sec">保存文件</button>
+        <button id="btnPreviewFile" class="sec">预览保存（微信 iOS 备用）</button>
+      </div>
+      <div style="color:#5a657d; font-size:12px; margin-top:8px;">
+        「转发 / 分享」在 iPhone 上可直接呼出微信发送给朋友；若「保存文件」无反应，请点「预览保存」。
+      </div>
     </div>
   </div>
 </main>
@@ -175,16 +192,17 @@
   function finish() {
     done = true;
     stopCam();
-    if (collector.v === 2) {                 // v2 加密批次：等待口令（R18）
+    if (collector.v === 2 || collector.v === 4) {   // v2/v4 加密批次：等待口令（R18；v4 = 加密文件）
       $("missing").className = "all";
-      $("missing").textContent = "已收齐 ✓ 该批次已加密，请输入口令合并";
+      $("missing").textContent = "已收齐 ✓ 该批次已加密（" + (collector.v === 4 ? "文件" : "文本") +
+        "），请输入口令合并";
       $("pwdCard").style.display = "block";
       $("pwd").focus();
       return;
     }
     var r = collector.merge();
     if (r.ok) {
-      renderResult(r.text);
+      renderResult(r);
     } else {
       $("errBox").style.display = "block";
       $("errBox").textContent = "合并失败 —— " + r.code + "：" + r.message +
@@ -194,19 +212,42 @@
     }
   }
 
-  function renderResult(text) {
+  var lastFile = null;   // 当前复原的文件 Blob（R36 保存/转发链）
+
+  function renderResult(r) {
     $("errBox").style.display = "none";
-    $("result").textContent = text;
+    $("resultWrap").style.display = "block";
+    $("missing").className = "all";
+    if (r.kind === "file") {                        // v3/v4 文件批次（R34/R35）
+      $("result").style.display = "none";
+      $("fileCard").style.display = "block";
+      $("btnCopy").disabled = true;
+      $("btnSave").disabled = true;
+      var f = r.file;
+      lastFile = new File([f.bytes], f.name, { type: f.mime || "application/octet-stream" });
+      $("fileName").textContent = f.name;
+      $("fileMeta").textContent = (f.size >= 1048576 ? (f.size / 1048576).toFixed(2) + " MB"
+                                                     : (f.size / 1024).toFixed(1) + " KB") +
+        " · 文件级 CRC " + (QR2TXT.hex8(QR2TXT.crc32(f.bytes))) + " ✓" +
+        (collector.v === 4 ? " · 已解密 🔓" : "");
+      $("crcBadge").textContent = "CRC 校验通过 ✓ " + collector.gc;
+      $("missing").textContent = "已收齐并复原文件 ✓";
+      if (navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (e) {} }
+      beep();
+      toast("已复原文件：" + f.name);
+      return;
+    }
+    $("result").style.display = "block";
+    $("fileCard").style.display = "none";
+    $("result").textContent = r.text;
     $("crcBadge").textContent = "CRC 校验通过 ✓ " + collector.gc +
       (collector.v === 2 ? " · 已解密 🔓" : "");
-    $("resultWrap").style.display = "block";
     $("btnCopy").disabled = false;
     $("btnSave").disabled = false;
-    $("missing").className = "all";
     $("missing").textContent = "已收齐并合并完成 ✓";
     if (navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (e) {} }
     beep();
-    toast("已还原 " + text.length + " 字符");
+    toast("已还原 " + r.text.length + " 字符");
   }
 
   // ---------- v2 解密合并（口令错误可重试，R18） ----------
@@ -218,7 +259,7 @@
       var r = await collector.mergeSecure(pw);
       if (r.ok) {
         $("pwdCard").style.display = "none";
-        renderResult(r.text);
+        renderResult(r);
       } else {
         $("errBox").style.display = "block";
         $("errBox").textContent = "解密失败 —— " + r.code + "：" + r.message +
@@ -406,13 +447,48 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   });
 
+  // ---------- 文件保存 / 转发降级链（R36） ----------
+  function downloadBlob() {
+    if (!lastFile) return;
+    try {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(lastFile);
+      a.download = lastFile.name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 30000);
+      toast("已开始保存 " + lastFile.name + "（若无反应请点「预览保存」）");
+    } catch (e) { previewBlob(); }
+  }
+  function previewBlob() {   // 微信 iOS 兜底：data: URL 走内建文件预览器（自带转发）
+    if (!lastFile) return;
+    var rd = new FileReader();
+    rd.onload = function () { window.location.href = rd.result; };
+    rd.onerror = function () { toast("预览失败，请重试", true); };
+    rd.readAsDataURL(lastFile);
+  }
+  $("btnSaveFile").addEventListener("click", downloadBlob);
+  $("btnPreviewFile").addEventListener("click", previewBlob);
+  $("btnShareFile").addEventListener("click", function () {
+    if (!lastFile) return;
+    if (navigator.canShare && navigator.canShare({ files: [lastFile] })) {
+      navigator.share({ files: [lastFile], title: lastFile.name })
+        .catch(function (e) { if (e && e.name !== "AbortError") downloadBlob(); });
+    } else {
+      downloadBlob();       // 无 Web Share（Android 旧版/桌面）：退化为下载
+    }
+  });
+
+
   $("btnReset").addEventListener("click", function () {
     collector = new QR2TXT.Collector();
     done = false;
     camOkAt = 0;
     $("fileStat").textContent = "";
     $("resultWrap").style.display = "none";
-    $("pwdCard").style.display = "none";
+    $("fileCard").style.display = "none";
+    $("result").style.display = "block";
+    lastFile = null;
     $("errBox").style.display = "none";
     $("pwd").value = "";
     $("btnCopy").disabled = true;

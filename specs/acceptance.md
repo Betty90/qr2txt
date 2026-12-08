@@ -110,7 +110,7 @@ PC 轮播 + 手机相机模式，5000 汉字 ≤ 20 帧，收齐自动合并且 
 | AC7 | | | | |
 | AC8 | | | | |
 
-| AC16 | | 自动 | | e2e T-FILE |
-| AC17 | | 自动 | | 无头断言 |
-| AC18 | | 自动 | | zip 清单 + sha1 |
+| AC16 | ✅ PASS（T-FILE 8 用例：高熵/真实容器/规范化/篡改/混批/前向保护，bun/node；Mac-as-PC：拖入真实 xlsx → 2 帧 v3 → 相册截图 → 复原文件 CRC 与原文件一致） | 自动 | 2026-12-07 | e2e T-FILE + Mac-as-PC |
+| AC17 | ✅ PASS（无头：拖入 → 文件条+stats 文件名/帧数/预计时长；601KB 样本出现"文件偏大约 10 分钟"预警；默认画布 400px） | 自动 | 2026-12-07 | 无头断言 |
+| AC18 | ✅ PASS（q2t-delivery.zip 16 文件清单断言；dist/docs qr2txt-* 与 frozen/ sha1 一致；旧 qr2txt-delivery.zip 未触碰） | 自动 | 2026-12-07 | zip 清单 + sha1 |
 | AC19 | | 真机 | | 微信 iOS/Android 手工 |

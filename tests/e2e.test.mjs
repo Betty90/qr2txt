@@ -1,5 +1,6 @@
 // tests/e2e.test.mjs —— QR 编解码端到端（AC3 T-QR / AC4 T-E2E / AC10 T-ENC）
 // 运行：bun tests/e2e.test.mjs（或 node tests/e2e.test.mjs）
+import { readFileSync } from "node:fs";
 import zlib from "node:zlib";
 import qrcodeLib from "../vendor/qrcode-generator.js";
 import QR2TXTlib from "../src/protocol.js";
@@ -386,6 +387,70 @@ t("T-FILE：decodeFrame 拒未知版本（前向保护）", () => {
   try { QR2TXT.decodeFrame(bad); } catch (e) { code = e.code; }
   eq(code, "ErrVersion", "v5 被拒");
 });
+
+
+t("T-SCAN-UP：小图（<1600px）里低于 jsQR 阈值的 QR → 上采样档救回（R23-UP）", () => {
+  const F = QRGEN.buildFramesFile(randBytes(300, 0x11), { name: "小.bin" });   // 1 帧
+  eq(F.n, 1, "fixture 应为单帧");
+  const px = QRGEN.renderFit(F.qrs[0], 320, 4);       // 320px QR（v24 ≈ 2.56px/模块）
+  const W = 1024, H = 453;                            // 模拟 headless 小截图
+  const img = new Uint8ClampedArray(W * H * 4).fill(255);
+  const ox = Math.round((W - 320) / 2), oy = Math.round((H - 320) / 2);
+  for (let y = 0; y < 320; y++) for (let x = 0; x < 320; x++) {
+    const s = (y * 320 + x) * 4, d = ((oy + y) * W + (ox + x)) * 4;
+    img[d] = px.data[s]; img[d + 1] = px.data[s + 1]; img[d + 2] = px.data[s + 2];
+  }
+  const t = SCAN.decodeImageData(img, W, H);
+  eq(t !== null, true, "上采样档必须解出 320px QR");
+  if (t) eq(t, F.frames[0], "帧字符串一致");
+});
+
+t("T-SCAN-MID：2× DPR 元素截图（真实工件 fixtures/stage2x-800.png）→ ×0.7 末档兜底（R23-MID）", () => {
+  // 真实工件：headless 2× DPR 元素截图（800×800，画布 CSS 2× 放大插值伪影）。
+  // 原尺寸档与全部 SCALES 档（对 800px 图均为 k=1）都失败；×0.7 均值降采样后可解。
+  // 合成精确 ×2 无法复现（浏览器非整数设备像素映射所致），故用真实截图作回归夹具。
+  const data = readFixturePng("stage2x-800.png");
+  eq(jsQR(data.data, 800, 800, { inversionAttempts: "attemptBoth" }), null,
+     "fixture 前置：原尺寸档应失败（否则用例无效）");
+  const t = SCAN.decodeImageData(data.data, 800, 800);
+  eq(t !== null, true, "×0.7 兜底档必须解出");
+  if (t) eq(JSON.parse(t).v, 4, "工件为 v4 帧");
+});
+
+function readFixturePng(name) {          // 最小 PNG 读取（8-bit RGBA，pako 解 IDAT + 反滤波）
+  const buf = readFileSync(new URL("fixtures/" + name, import.meta.url));
+  let off = 8, w = 0, h = 0, idat = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off), type = buf.toString("ascii", off + 4, off + 8);
+    const body = buf.subarray(off + 8, off + 8 + len);
+    if (type === "IHDR") { w = body.readUInt32BE(0); h = body.readUInt32BE(4); }
+    if (type === "IDAT") idat.push(body);
+    off += 12 + len;
+  }
+  const raw = pakoLib.inflate(concat(idat));
+  const stride = w * 4, out = new Uint8Array(w * h * 4);   // PNG 反滤波需 mod-256 回绕（勿用 Clamped）
+  const paeth = (a, b, c) => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : (pb <= pc ? b : c); };
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)];
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= 4 ? out[y * stride + x - 4] : 0;
+      const b = y > 0 ? out[(y - 1) * stride + x] : 0;
+      const c = x >= 4 && y > 0 ? out[(y - 1) * stride + x - 4] : 0;
+      out[y * stride + x] = (row[x] + (f === 1 ? a : f === 2 ? b : f === 3 ? ((a + b) >> 1) : f === 4 ? paeth(a, b, c) : 0)) & 0xff;
+    }
+  }
+  return { data: out, w: w, h: h };
+}
+function concat(arrs) {
+  const total = arrs.reduce((a, p) => a + p.length, 0);
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of arrs) { out.set(p, o); o += p.length; }
+  return out;
+}
+
 
 // ---------- 运行器 ----------
 let pass = 0, fail = 0;
