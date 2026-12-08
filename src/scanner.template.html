@@ -384,7 +384,7 @@
         if (v.videoWidth) {
           camRes = v.videoWidth + "×" + v.videoHeight;
           $("camStatus").textContent = "相机已启动 · " + camRes +
-            (v.videoHeight < 900 ? " · 分辨率偏低：拼屏识别受限，建议「拍照 → 相册批量」" : " · 拼屏可用");
+            (v.videoHeight < 900 ? " · 分辨率低于 1080p：一镜多码不可行（物理限制）。请①凑近让【一格】占满取景框逐格扫，或②拍照后用「相册批量」" : " · 1080p ✓ 一镜可收 2×2 拼屏");
           clearInterval(resTimer);
         }
       }, 200);

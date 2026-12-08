@@ -207,6 +207,10 @@
       // R42：拼屏默认自动（生成时按帧数选 K；用户可随时在「拼屏」下拉改）
       K = F.n < 16 ? 1 : 4;   // R42 v2.7：默认 4（微信普通压缩可用）；9/16 需原图/直拍
       $("gridK").value = String(K);
+      if (K > 1) {                                        // R39 现场：拼屏自动放大到 800px（小舞台相机扫不动）
+        var q0 = $("qrSize");
+        if (parseInt(q0.value, 10) < 800) { q0.value = "800"; q0.dispatchEvent(new Event("input")); }
+      }
       hi = -1;
       var estMinGrid = Math.round(Math.ceil(F.n / K) * parseInt($("speed").value, 10) / 60000);
       var estGrid = estMinGrid < 1 ? "不足 1 分钟" : "约 " + estMinGrid + " 分钟";
@@ -273,6 +277,19 @@
   $("btnPlay").addEventListener("click", function () { playing ? pause() : play(); });
   $("btnPrev").addEventListener("click", function () { pause(); hi = -1; show(cur - (K > 1 ? K : 1)); });
   $("btnNext").addEventListener("click", function () { pause(); hi = -1; show(cur + (K > 1 ? K : 1)); });
+  $("gridK").addEventListener("change", function () {   // R42：拼屏切换（实时重绘）
+    K = parseInt(this.value, 10) || 1;
+    hi = -1;
+    if (K > 1) {                                        // R39 现场：拼屏小舞台相机扫不动——自动放大
+      var q = $("qrSize");
+      if (parseInt(q.value, 10) < 800) {
+        q.value = "800";
+        q.dispatchEvent(new Event("input"));
+        toast("拼屏已自动放大到 800px，建议再点「全屏」");
+      }
+    }
+    if (F) show(cur);
+  });
   $("btnGo").addEventListener("click", function () {
     var v = parseInt($("frameNo").value, 10);
     if (v >= 1 && v <= F.n) {
@@ -286,11 +303,6 @@
         show(v - 1);                                   // US4：重播指定帧
       }
     }
-  });
-  $("gridK").addEventListener("change", function () {   // R42：拼屏切换（实时重绘）
-    K = parseInt(this.value, 10) || 1;
-    hi = -1;
-    if (F) show(cur);
   });
   $("speed").addEventListener("input", function () {
     $("speedVal").textContent = this.value + "ms";
