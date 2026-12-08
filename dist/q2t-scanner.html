@@ -10842,7 +10842,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 </head>
 <body>
 <header>
-  <h1>q2t 扫描器</h1><span class="tag">手机端 · 离线</span>
+  <h1>q2t 扫描器</h1><span class="tag">手机端 · 离线 · <span id="bld"></span></span>
 </header>
 <main>
   <div id="errBox"></div>
@@ -11322,6 +11322,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     toast("已清空，可重新扫码");
   });
 
+  try { document.getElementById("bld").textContent = "bd171039"; } catch (e) {}   // 构建号（缓存核对用）
   updateProgress();
 })();
 </script>

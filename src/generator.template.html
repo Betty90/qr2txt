@@ -42,7 +42,7 @@
 </head>
 <body>
 <header>
-  <h1>q2t 生成器</h1><span class="tag">PC 端 · 离线 · Win7/10/11</span>
+  <h1>q2t 生成器</h1><span class="tag">PC 端 · 离线 · Win7/10/11 · <span id="bld"></span></span>
   <span class="sub">长文本 → 多张二维码，手机端扫码合并还原原文</span>
 </header>
 <main>
@@ -373,6 +373,7 @@
     $("player").style.display = "none";
     $("inputPane").style.display = "block";
   });
+  try { document.getElementById("bld").textContent = "b@@BUILD@@"; } catch (e) {}   // 构建号（缓存核对用）
 })();
 </script>
 </body>
