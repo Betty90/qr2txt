@@ -342,7 +342,7 @@
     decodeImageData: decodeImageData,
     decodeImageDataGrids: decodeImageDataGrids,
     decodeImageDataMulti: decodeImageDataMulti,
-    cropRGBA: cropRGBA,
+    boxBlur3: boxBlur3,
     gridBounds: gridBounds,
   };
 });
