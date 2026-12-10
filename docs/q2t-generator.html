@@ -3125,7 +3125,7 @@ var qrcode = function() {
       <div id="hint">
         <b>拼屏模式：一屏多码，手机相机/相册一镜收多帧，大文件提速数倍——建议配合「全屏」使用（每格需足够大）。
         2×2 可经微信普通压缩图传输；3×3 / 4×4 / 5×5 / 6×6 的拼屏图经微信发送<b>务必勾选「原图」</b>（普通压缩会把格子压到无法识别），或让手机直接拍屏幕。</b>
-        <b>5×5 / 6×6 为「拍照模式」，且需要高分屏：全屏后每格 ≥331px（约 4K 屏 6×6 / 1080p 屏 3×3）。请点「全屏」→ 手机<b>拍照且让网格占满画面</b> → 扫描器「相册识别」多选照片，一张照片收 25/36 帧。相机实时流装不下大网格。</b>
+        <b>3×3 / 4×4 为「拍照模式」：全屏（自动按屏幕物理像素出图，retina 屏 ×2）→ 手机<b>拍照让网格占满画面</b> → 扫描器「相册识别」多选，一张照片收整屏帧。6×6 需 4K 显示器（每格 ≥331 物理像素）；普通笔记本/1080p 屏用 2×2 / 3×3。相机实时流装不下大网格。</b>
         文件模式：收齐后手机端直接复原为原文件，可保存/转发（老版扫描器不支持文件帧，需 q2t 新版）。
         若手机提示缺第 p 页，在上方「跳转」框输入 p 重播该页（拼屏下会红框标出该帧所在格）。
         扫码不畅时：拖大「显示大小」或点「全屏」（自动放大到铺满屏幕）。
@@ -3260,7 +3260,7 @@ var qrcode = function() {
       cur = idx - (idx % K);                          // 对齐到屏首帧
       var end = Math.min(cur + K, F.n);
       var disp = fsSize || parseInt($("qrSize").value, 10);
-      QRGEN.drawGrid(F.qrs.slice(cur, end), $("stage"), disp, K, hi);
+      drawAtDpr($("stage"), disp, function (cv, px) { QRGEN.drawGrid(F.qrs.slice(cur, end), cv, px, K, hi); });
       $("badge").textContent = (cur + 1) + "–" + end + "/" + F.n;
       $("frameNo").value = idx + 1;
       $("gcInfo").textContent = "CRC32 " + F.gc + " · 第 " + (cur + 1) + "–" + end + " 帧 / 共 " + F.n +
@@ -3270,7 +3270,7 @@ var qrcode = function() {
       cur = idx;
       hi = -1;
       var disp2 = fsSize || parseInt($("qrSize").value, 10);
-      QRGEN.drawQRFit(F.qrs[cur], $("stage"), disp2, 4);
+      drawAtDpr($("stage"), disp2, function (cv, px) { QRGEN.drawQRFit(F.qrs[cur], cv, px, 4); });
       $("badge").textContent = (cur + 1) + "/" + F.n;
       $("frameNo").value = cur + 1;
       $("gcInfo").textContent = "CRC32 " + F.gc + " · 第 " + (cur + 1) + " 页 / 共 " + F.n + " 页" +
@@ -3278,6 +3278,15 @@ var qrcode = function() {
     }
   }
 
+  /** R43.1：按 devicePixelRatio 出图——2× retina 屏若只按 CSS 像素画（903px）再被拉伸到
+   *  1806 物理像素显示，模块被插值糊化（实测 3×3 不可解）；backing = CSS×dpr 后 1:1 显示，
+   *  Mac 14" 全屏 3×3 = 4.8px/模块 ✓、4×4 = 3.6 ✓。CSS 尺寸恒为 disp。 */
+  function drawAtDpr(cv, disp, draw) {
+    var dpr = Math.min(3, window.devicePixelRatio || 1);
+    draw(cv, Math.round(disp * dpr));
+    cv.style.width = disp + "px";
+    cv.style.height = disp + "px";
+  }
   // ---------- 轮播 ----------
   function play() {
     if (playing) return;
@@ -3405,7 +3414,7 @@ var qrcode = function() {
     $("player").style.display = "none";
     $("inputPane").style.display = "block";
   });
-  try { document.getElementById("bld").textContent = "b5030e83"; } catch (e) {}   // 构建号（缓存核对用）
+  try { document.getElementById("bld").textContent = "b56e9510"; } catch (e) {}   // 构建号（缓存核对用）
 })();
 </script>
 </body>
