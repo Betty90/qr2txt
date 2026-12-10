@@ -445,6 +445,65 @@ t("T-GRID：K=4 拼屏 + 单码图行为零变化", () => {
   eq(m[0], F.frames[0], "帧字符串一致");
 });
 
+// ---------- T-GRID2（AC22：大网格拍照模式，R43-R45，spec §3.12） ----------
+t("T-GRID2：K=36 大网格（6×6，每码 500px）→ SCAN 多码解码逐格全收", () => {
+  const F = QRGEN.buildFramesFile(randBytes(28000, 0x5533), { name: "大.bin" });  // ≥36 帧
+  if (F.n < 36) throw new Error("fixture 需 ≥36 帧，实际 " + F.n);
+  const K = 36;
+  const grid = QRGEN.renderGrid(F.qrs.slice(0, K), 3000, K);   // 导出拼屏图同尺寸（500px/码）
+  const got = SCAN.decodeImageDataMulti(grid.data, 3000, 3000);
+  const want = new Set(F.frames.slice(0, K));
+  let hit = 0;
+  for (const g of got) if (want.has(g)) hit++;
+  eq(hit, K, "6×6 单图逐格全收（36 帧）");
+});
+
+t("T-GRID2：K=25 大网格（5×5）全收 + 拍照缩放（4032 照片占 90%）仍全收", () => {
+  const F = QRGEN.buildFramesFile(randBytes(20000, 0x6644), { name: "大.bin" });  // ≥25 帧
+  if (F.n < 25) throw new Error("fixture 需 ≥25 帧，实际 " + F.n);
+  const K = 25;
+  const grid = QRGEN.renderGrid(F.qrs.slice(0, K), 2500, K);
+  const got = SCAN.decodeImageDataMulti(grid.data, 2500, 2500);
+  const want = new Set(F.frames.slice(0, K));
+  eq(got.filter(g => want.has(g)).length, K, "5×5 原尺寸全收");
+  // 拍照模拟：4032×3024 照片、网格占满 90% + 轻噪声（手机拍照后格 ≈570px/545px）
+  const photo = degradedGrid(grid, 2500, 4032, 3024, 0.9, 12345);
+  const got2 = SCAN.decodeImageDataMulti(photo.data, 4032, 3024);
+  let hit2 = 0;
+  for (const g of got2) if (want.has(g)) hit2++;
+  eq(hit2, K, "拍照占 90% 后仍 5×5 全收");
+});
+
+function degradedGrid(grid, gridSide, photoW, photoH, frac, seed) {
+  const rnd = mulberry32(seed);
+  const gw = Math.min(Math.round(photoW * frac), Math.round(photoH * frac)), gh = gw;   // 正方形网格保持正方形（拍照构图）
+  const x0 = (photoW - gw) >> 1, y0 = (photoH - gh) >> 1;
+  const out = new Uint8ClampedArray(photoW * photoH * 4);
+  for (let i = 0; i < out.length; i += 4) { out[i] = out[i + 1] = out[i + 2] = 200; out[i + 3] = 255; }
+  for (let y = 0; y < gh; y++) {
+    const sy = Math.min(gridSide - 1, (y * gridSide / gh) | 0);
+    for (let x = 0; x < gw; x++) {
+      const sx = Math.min(gridSide - 1, (x * gridSide / gw) | 0);
+      const si = (sy * gridSide + sx) * 4, di = ((y0 + y) * photoW + x0 + x) * 4;
+      const nz = (rnd() * 20 - 10) | 0;
+      out[di] = grid.data[si] + nz; out[di + 1] = grid.data[si + 1] + nz; out[di + 2] = grid.data[si + 2] + nz; out[di + 3] = 255;
+    }
+  }
+  return { data: out, width: photoW, height: photoH };
+}
+
+
+t("T-GRID2：源格物理阈值回归——331px/格（2.65px/模块，1080p 全屏 3×3 等效）拍照 9/9", () => {
+  const F = QRGEN.buildFramesFile(randBytes(9000, 42), { name: "r.bin" });
+  if (F.n < 9) throw new Error("fixture 需 ≥9 帧，实际 " + F.n);
+  const K = 9, side = 331 * 3;
+  const grid = QRGEN.renderGrid(F.qrs.slice(0, K), side, K);
+  const photo = degradedGrid(grid, side, 4032, 3024, 0.88, 7);
+  const want = new Set(F.frames.slice(0, K));
+  const got = SCAN.decodeImageDataMulti(photo.data, 4032, 3024);
+  eq(got.filter(g => want.has(g)).length, K, "331px 源格 = 可解下界，拍照全收");
+});
+
 
 function readFixturePng(name) {          // 最小 PNG 读取（8-bit RGBA，pako 解 IDAT + 反滤波）
   const buf = readFileSync(new URL("fixtures/" + name, import.meta.url));

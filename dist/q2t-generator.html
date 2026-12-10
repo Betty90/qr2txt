@@ -3104,6 +3104,7 @@ var qrcode = function() {
           <select id="gridK">
             <option value="1">单码</option><option value="4">2×2</option>
             <option value="9" selected>3×3</option><option value="16">4×4</option>
+            <option value="25">5×5（拍照）</option><option value="36">6×6（拍照）</option>
           </select>
         </span>
         <span>显示大小
@@ -3116,7 +3117,8 @@ var qrcode = function() {
       </div>
       <div id="hint">
         <b>拼屏模式：一屏多码，手机相机/相册一镜收多帧，大文件提速数倍——建议配合「全屏」使用（每格需足够大）。
-        2×2 可经微信普通压缩图传输；3×3 / 4×4 的拼屏图经微信发送<b>务必勾选「原图」</b>（普通压缩会把格子压到无法识别），或让手机直接拍屏幕。</b>
+        2×2 可经微信普通压缩图传输；3×3 / 4×4 / 5×5 / 6×6 的拼屏图经微信发送<b>务必勾选「原图」</b>（普通压缩会把格子压到无法识别），或让手机直接拍屏幕。</b>
+        <b>5×5 / 6×6 为「拍照模式」，且需要高分屏：全屏后每格 ≥331px（约 4K 屏 6×6 / 1080p 屏 3×3）。请点「全屏」→ 手机<b>拍照且让网格占满画面</b> → 扫描器「相册识别」多选照片，一张照片收 25/36 帧。相机实时流装不下大网格。</b>
         文件模式：收齐后手机端直接复原为原文件，可保存/转发（老版扫描器不支持文件帧，需 q2t 新版）。
         若手机提示缺第 p 页，在上方「跳转」框输入 p 重播该页（拼屏下会红框标出该帧所在格）。
         扫码不畅时：拖大「显示大小」或点「全屏」（自动放大到铺满屏幕）。
@@ -3289,7 +3291,9 @@ var qrcode = function() {
   $("gridK").addEventListener("change", function () {   // R42：拼屏切换（实时重绘）
     K = parseInt(this.value, 10) || 1;
     hi = -1;
-    if (K > 1) {                                        // R39 现场：拼屏小舞台相机扫不动——自动放大
+    if (K >= 25) {                                     // R43：大网格 = 拍照路径（相机实时流装不下）
+      toast("大网格为拍照模式：点「全屏」→ 手机拍照 → 扫描器「相册识别」多选，一张照片收 " + K + " 帧");
+    } else if (K > 1) {                                // R39 现场：拼屏小舞台相机扫不动——自动放大
       var q = $("qrSize");
       if (parseInt(q.value, 10) < 800) {
         q.value = "800";
@@ -3336,7 +3340,7 @@ var qrcode = function() {
     if (document.fullscreenElement) {
       var vmin = Math.min(window.screen.width, window.screen.height) ||
                  Math.min(window.innerWidth, window.innerHeight);
-      fsSize = Math.max(600, Math.min(1600, Math.round(vmin * 0.92)));
+      fsSize = Math.max(600, Math.min(2400, Math.round(vmin * 0.92)));   // R43：上限 2400（4K 屏 6×6 每格 ≥331px 可解）
     } else {
       fsSize = 0;
     }
@@ -3394,7 +3398,7 @@ var qrcode = function() {
     $("player").style.display = "none";
     $("inputPane").style.display = "block";
   });
-  try { document.getElementById("bld").textContent = "b195a84f"; } catch (e) {}   // 构建号（缓存核对用）
+  try { document.getElementById("bld").textContent = "b5030e83"; } catch (e) {}   // 构建号（缓存核对用）
 })();
 </script>
 </body>

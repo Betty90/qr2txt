@@ -10606,7 +10606,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
   const SCALES = [1600, 2400, 3200, 1300, 900];   // R23 档位（长边像素），先快后慢
   const UP_SCALES = [1600];                        // R23-UP：小图上采样目标（受控实验：抗混叠+×1.56 稳定解出；×2/更大模糊反而不稳）
-  const GRID_G = [3, 2, 4];                       // R40：网格假设（3×3 先试：拼屏默认 K=9）
+  const GRID_G = [3, 2, 4, 5, 6];                   // R40/R44：网格假设（3×3 先试；5/6 为大网格拍照路径，探测失败自然跳过）
   const GRID_INSET = 0.05;                        // 各格内缩比例（避开邻码渗入）
 
   function rootJsQR() {
@@ -10767,12 +10767,103 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   /**
-   * 网格批解码（R40 + v2.7 修订）：先做**格尺寸探测**——每个 g 只试首格原尺寸直解，
-   * 命中的 g 直接跑全格（干净拼屏图 / 微信压缩 K=4 图 <1s）；全部探测失败（疑难照片）
-   * 才回退为逐 g 全格扫描（原行为）。返回本图解出的全部帧字符串（去重）。
+   * R44：拍照/截图有边距时求网格几何（行列暗像素投影 + 自相关定格距）。
+   * ① 投影求暗区包围盒（网格内列暗密度 ≈ 模块密度，背景 ≈0）；
+   * ② 静区+缝隙使投影呈周期性"暗峰-白缝"→ 对均值化剖面自相关求格距 p（相位即周期），
+   *    g = round(len/p + 0.11)（0.11 = 边缘静区摊薄系数），原点 = 区间居中回推。
+   * 满幅图（导出拼屏图）/无网格/非周期 → null → 走原满幅逻辑。
    */
-  function decodeImageDataGrids(data, w, h) {
+  function gridBounds(data, w, h) {
+    if (w * h > 32e6) return null;                       // 超大图防慢（12MP 在内）
+    const colDark = new Float64Array(w), rowDark = new Float64Array(h);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        if (data[(row + x) * 4] < 128) { colDark[x]++; rowDark[y]++; }
+      }
+    }
+    function extent(arr, n) {
+      let max = 0;
+      for (let i = 0; i < n; i++) if (arr[i] > max) max = arr[i];
+      if (max < n * 0.06) return null;                   // 峰值太稀：不像网格
+      const th = max * 0.3;
+      let a = -1, b = -1;
+      for (let i = 0; i < n; i++) if (arr[i] >= th) { if (a < 0) a = i; b = i; }
+      return a < 0 ? null : [a, b + 1];
+    }
+    const ex = extent(colDark, w), ey = extent(rowDark, h);
+    if (!ex || !ey) return null;
+    const gw = ex[1] - ex[0], gh = ey[1] - ey[0];
+    if (gw < w * 0.3 || gh < h * 0.3) return null;       // 包围盒过小：当无网格（避免误伤单码图）
+    /** 均值化剖面自相关：lag ∈ [len/7, len/1.6]（覆盖 g=2..6 基频）。
+     *  周期信号自相关在 p 的**所有整数倍**处都有峰（倍频陷阱）——先找最大峰，
+     *  再自大而小试除数 k：若 best/k 的分数 ≥ 0.8×最大分，则取基频 best/k。 */
+    function bestLag(arr, a, b) {
+      const len = b - a;
+      let mean = 0;
+      for (let i = a; i < b; i++) mean += arr[i];
+      mean /= len;
+      const lo = Math.max(2, Math.floor(len / 7)), hi = Math.floor(len / 1.6);
+      const scoreAt = function (lag) {
+        let s = 0, va = 0, vb = 0;
+        for (let i = a; i + lag < b; i++) {
+          const u = arr[i] - mean, v = arr[i + lag] - mean;
+          s += u * v; va += u * u; vb += v * v;
+        }
+        return s / (Math.sqrt(va * vb) + 1e-9);
+      };
+      let bestL = 0, bestS = 0;
+      for (let lag = lo; lag <= hi; lag++) {
+        const score = scoreAt(lag);
+        if (score > bestS) { bestS = score; bestL = lag; }
+      }
+      for (let k = 6; k >= 2; k--) {                     // 倍频消解：取满足分数的最小基频
+        const cand = Math.round(bestL / k);
+        if (cand >= lo && scoreAt(cand) >= 0.8 * bestS) { bestL = cand; break; }
+      }
+      return bestS >= 0.3 ? bestL : 0;                   // 周期性不足 → 非网格
+    }
+    const px = bestLag(colDark, ex[0], ex[1]), py = bestLag(rowDark, ey[0], ey[1]);
+    if (!px || !py || Math.abs(px - py) / Math.max(px, py) > 0.12) return null;
+    // 格数按轴独立：尾屏（末屏不满格）暗区非正方形，nx/ny 允许不等；空格解码自然失败
+    const nx = Math.round(gw / px + 0.11), ny = Math.round(gh / py + 0.11);
+    if (nx < 2 || nx > 6 || ny < 2 || ny > 6) return null;
+    const ox = Math.round(ex[0] - (nx * px - gw) / 2), oy = Math.round(ey[0] - (ny * py - gh) / 2);
+    return { x: Math.max(0, ox), y: Math.max(0, oy), cw: px, ch: py, gx: nx, gy: ny };
+  }
+  /**
+   * 网格批解码（R40 + v2.7 修订 + R44）：
+   * ① 网格几何（投影+自相关，拍照有边距时给出原点/格距/g）→ 直接按几何逐格解码；
+   * ② 几何失败（满幅导出图/微信压缩图/疑难照片）→ 格尺寸探测（每个 g 只试首格
+   *    原尺寸直解，命中即全格；干净拼屏图 <1s）；全败再兜底逐 g 全格。
+   * 返回本图解出的全部帧字符串（去重）。
+   */
+  function decodeImageDataGrids(data, w, h, geoArg) {
     const out = [], seen = new Set();
+    const push = function (t) {
+      if (t && !seen.has(t)) { seen.add(t); out.push(t); return 1; }
+      return 0;
+    };
+    const geo = geoArg || gridBounds(data, w, h);
+    if (geo) {
+      const runGeo = function () {
+        let hits = 0;
+        for (let cy = 0; cy < geo.gy; cy++) for (let cx = 0; cx < geo.gx; cx++) {
+          const inset = Math.round(Math.min(geo.cw, geo.ch) * GRID_INSET);
+          const x0 = geo.x + cx * geo.cw + inset, y0 = geo.y + cy * geo.ch + inset;
+          const ccw = geo.cw - inset * 2, cch = geo.ch - inset * 2;
+          if (ccw < 60 || cch < 60) continue;
+          const cell = cropRGBA(data, w, h, x0, y0, ccw, cch);
+          hits += push(decodeImageData(cell, ccw, cch));
+        }
+        return hits;
+      };
+      if (runGeo() >= 2) return out;                  // 几何命中 → 拼屏布局确定
+      if (out.length === 0) return out;               // 几何确信但 0 帧：源格 <2.65px/模块（物理不可解），
+                                                       // 探测/兜底/全图梯子同救不回（实测 97s 病理路径），早退
+      out.length = 0; seen.clear();                   // 几何误判 → 回退旧路径重来
+    }
+    // ① 格尺寸探测：每个 g 试首格（原尺寸 + 拉伸直解，~几十 ms）
     const runGrid = function (g) {
       const cw = Math.floor(w / g), ch = Math.floor(h / g);
       if (cw < 80 || ch < 80) return 0;
@@ -10784,12 +10875,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         const ccw = x1 - x0, cch = y1 - y0;
         if (ccw < 60 || cch < 60) continue;
         const cell = cropRGBA(data, w, h, x0, y0, ccw, cch);
-        const t = decodeImageData(cell, ccw, cch);
-        if (t && !seen.has(t)) { seen.add(t); out.push(t); hits++; }
+        hits += push(decodeImageData(cell, ccw, cch));
       }
       return hits;
     };
-    // ① 格尺寸探测：每个 g 试首格（原尺寸 + 拉伸直解，~几十 ms）
     for (let gi = 0; gi < GRID_G.length; gi++) {
       const g = GRID_G[gi];
       const cw = Math.floor(w / g), ch = Math.floor(h / g);
@@ -10817,6 +10906,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
    */
   function decodeImageDataMulti(data, w, h) {
     const out = [], seen = new Set();
+    // R44：几何先行——网格照片（拍照/截图有边距）跳过昂贵的全图多尺度梯子（实测省 4-8s/张）；
+    // 单码图几何必然 null（单个 QR 的投影无周期性）→ 行为与旧管线完全一致。
+    const geo = gridBounds(data, w, h);
+    if (geo) {
+      const grids = decodeImageDataGrids(data, w, h, geo);
+      if (grids.length >= 2) return grids;
+    }
     const single = decodeImageData(data, w, h);
     if (single) { seen.add(single); out.push(single); }
     const grids = decodeImageDataGrids(data, w, h);
@@ -10834,6 +10930,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     decodeImageDataGrids: decodeImageDataGrids,
     decodeImageDataMulti: decodeImageDataMulti,
     cropRGBA: cropRGBA,
+    gridBounds: gridBounds,
   };
 });
 
@@ -10863,7 +10960,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     <label class="big">＋ 选择二维码图片（可多选）<input type="file" id="album" accept="image/*" multiple></label>
     <span id="albumStat"></span>
     <div id="fileStat" style="font-size:13px; line-height:1.9; margin-top:8px; word-break:break-all"></div>
-    <p class="hint">适合微信收图/截图场景：把帧图存入相册后一次性多选。识别顺序无关，重复选图无影响。</p>
+    <p class="hint">适合微信收图/截图场景：把帧图存入相册后一次性多选。识别顺序无关，重复选图无影响。拼屏图（含 5×5 / 6×6 大网格）一张自动收多帧。</p>
   </div>
 
   <div class="card">
@@ -11338,7 +11435,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     toast("已清空，可重新扫码");
   });
 
-  try { document.getElementById("bld").textContent = "b195a84f"; } catch (e) {}   // 构建号（缓存核对用）
+  try { document.getElementById("bld").textContent = "b5030e83"; } catch (e) {}   // 构建号（缓存核对用）
   updateProgress();
 })();
 </script>
