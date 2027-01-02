@@ -23,6 +23,11 @@ REV = "dev"
 try:
     REV = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"],
         cwd=str(ROOT), stderr=subprocess.DEVNULL).decode().strip() or "dev"
+    # 构建先于提交：徽章差一拍曾致"版本对不上"困扰——工作树含未提交的 src/ 变更时加 d 后缀
+    dirty = subprocess.check_output(["git", "status", "--porcelain", "--", "src/", "tools/"],
+        cwd=str(ROOT), stderr=subprocess.DEVNULL).decode().strip()
+    if dirty:
+        REV += "d"
 except Exception:
     pass
 
