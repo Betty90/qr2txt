@@ -342,6 +342,7 @@
     decodeImageData: decodeImageData,
     decodeImageDataGrids: decodeImageDataGrids,
     decodeImageDataMulti: decodeImageDataMulti,
+    boxBlur3: boxBlur3,
     cropRGBA: cropRGBA,
     gridBounds: gridBounds,
   };

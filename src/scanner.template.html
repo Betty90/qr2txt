@@ -401,6 +401,11 @@
           cctx.drawImage(v, 0, 0, c.width, c.height);
           var d = cctx.getImageData(0, 0, c.width, c.height);
           var r = jsQR(d.data, c.width, c.height, { inversionAttempts: "dontInvert" });
+          if (!r) {                                   // R48.2：直解失败→软化救回（抗混叠+×1.56；真机边际码实测有效）
+            var up = SCAN.bilinearUpscale(SCAN.boxBlur3(d.data, c.width, c.height), c.width, c.height,
+                       Math.round(c.width * 1.56), Math.round(c.height * 1.56));
+            r = jsQR(up.data, up.w, up.h, { inversionAttempts: "dontInvert" });
+          }
           if (r && r.data) {
             var st = onFrame(r.data, null);              // R27：门控移除——收集器幂等
             if (st) {
@@ -418,7 +423,7 @@
           } else {
             if (!camFailAt) camFailAt = Date.now();     // R40d：连续失败计时（拼屏凝视时单码可能全败）
             if (Date.now() - camOkAt > 2000) {          // R27：失败不再静默
-              $("camStatus").textContent = "未识别到二维码——请靠近、对正、避免反光" + (camRes ? "（相机 " + camRes + "）" : "");
+              $("camStatus").textContent = "未识别到二维码——请靠近对正；若持续失败：让 PC 端点「全屏」放大二维码、手机再凑近" + (camRes ? "（相机 " + camRes + "）" : "");
             }
           }
           // R40：拼屏探测——(成功路径) jsQR 单次只解一码，同帧连续命中 streak≥3；
