@@ -136,6 +136,7 @@
   "use strict";
   var collector = new QR2TXT.Collector();
   var done = false, camOn = false, stream = null, rafId = null, camOkAt = 0;
+  var camFailAt = 0, streak = 0, lastHit = null, gridCooldown = 0;   // R27/R40：相机循环状态（曾缺失声明 → strict mode 赋值抛错 → 循环死亡）
   var c = document.createElement("canvas");
   var cctx = c.getContext("2d", { willReadFrequently: true });
   var toastTimer = null;
@@ -389,9 +390,12 @@
         }
       }, 200);
   var camRes = "";                                         // R40c：实际相机分辨率（微信内核可能给低于请求的流）
+      var lastFrameT = -1;
       var tick = function () {
         if (!camOn) return;
         if (v.readyState >= 2 && v.videoWidth) {
+          if (v.currentTime === lastFrameT) return;      // R48：同一视频帧（rAF 快于视频帧率）→ 跳过重复解码
+          lastFrameT = v.currentTime;
           c.width = v.videoWidth;
           c.height = v.videoHeight;
           cctx.drawImage(v, 0, 0, c.width, c.height);
@@ -443,29 +447,15 @@
           }
         }
       };
-      // R48：调度器——requestVideoFrameCallback 可用时按 mediaTime 去重（仅解码新视频帧，
-      // 消除 rAF 在视频帧间隔内的重复解码，~30-50% 算力回吐）；不可用回退 rAF（行为不变）
-      var lastMediaTime = -1;
-      var stopSched = null;
-      if (typeof v.requestVideoFrameCallback === "function") {
-        var vfcLoop = function (now, meta) {
-          if (!camOn) return;
-          if (!meta || meta.mediaTime !== lastMediaTime) {
-            if (meta) lastMediaTime = meta.mediaTime;
-            tick();
-          }
-          if (camOn) v.requestVideoFrameCallback(vfcLoop);
-        };
-        v.requestVideoFrameCallback(vfcLoop);
-        stopSched = function () { lastMediaTime = -1; };
-      } else {
-        var rafLoop = function () {
-          if (!camOn) return;
-          tick();
-          if (camOn) rafId = requestAnimationFrame(rafLoop);
-        };
-        rafId = requestAnimationFrame(rafLoop);
-      }
+      // R48 修订：rVFC 在视频出帧前注册会被 Chrome 丢弃（时序脆弱，假相机流实测必现——
+      // 相机"已启动"但解码循环死亡）。回到 rAF 调度 + tick 内 currentTime 去重：
+      // 同样只解码新视频帧（~30-50% 算力回吐），且无注册时序风险。
+      var rafLoop = function () {
+        if (!camOn) return;
+        tick();
+        if (camOn) rafId = requestAnimationFrame(rafLoop);
+      };
+      rafId = requestAnimationFrame(rafLoop);
     }).catch(function (e) {
       toast("相机不可用：" + (e.name || e.message || e), true);
     });
