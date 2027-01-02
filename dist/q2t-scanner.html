@@ -10827,7 +10827,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!px || !py || Math.abs(px - py) / Math.max(px, py) > 0.12) return null;
     // 格数按轴独立：尾屏（末屏不满格）暗区非正方形，nx/ny 允许不等；空格解码自然失败
     const nx = Math.round(gw / px + 0.11), ny = Math.round(gh / py + 0.11);
-    if (nx < 2 || nx > 6 || ny < 2 || ny > 6) return null;
+    if (nx < 2 || nx > 8 || ny < 2 || ny > 8) return null;   // R49：矩形拼屏（列数最多 8）
     const ox = Math.round(ex[0] - (nx * px - gw) / 2), oy = Math.round(ey[0] - (ny * py - gh) / 2);
     return { x: Math.max(0, ox), y: Math.max(0, oy), cw: px, ch: py, gx: nx, gy: ny };
   }
@@ -10929,7 +10929,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     decodeImageData: decodeImageData,
     decodeImageDataGrids: decodeImageDataGrids,
     decodeImageDataMulti: decodeImageDataMulti,
-    boxBlur3: boxBlur3,
+    cropRGBA: cropRGBA,
     gridBounds: gridBounds,
   };
 });
@@ -11326,9 +11326,30 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             streak = 0;
           }
         }
-        rafId = requestAnimationFrame(tick);
       };
-      rafId = requestAnimationFrame(tick);
+      // R48：调度器——requestVideoFrameCallback 可用时按 mediaTime 去重（仅解码新视频帧，
+      // 消除 rAF 在视频帧间隔内的重复解码，~30-50% 算力回吐）；不可用回退 rAF（行为不变）
+      var lastMediaTime = -1;
+      var stopSched = null;
+      if (typeof v.requestVideoFrameCallback === "function") {
+        var vfcLoop = function (now, meta) {
+          if (!camOn) return;
+          if (!meta || meta.mediaTime !== lastMediaTime) {
+            if (meta) lastMediaTime = meta.mediaTime;
+            tick();
+          }
+          if (camOn) v.requestVideoFrameCallback(vfcLoop);
+        };
+        v.requestVideoFrameCallback(vfcLoop);
+        stopSched = function () { lastMediaTime = -1; };
+      } else {
+        var rafLoop = function () {
+          if (!camOn) return;
+          tick();
+          if (camOn) rafId = requestAnimationFrame(rafLoop);
+        };
+        rafId = requestAnimationFrame(rafLoop);
+      }
     }).catch(function (e) {
       toast("相机不可用：" + (e.name || e.message || e), true);
     });
@@ -11428,7 +11449,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     toast("已清空，可重新扫码");
   });
 
-  try { document.getElementById("bld").textContent = "bee54bcf"; } catch (e) {}   // 构建号（缓存核对用）
+  try { document.getElementById("bld").textContent = "bc9ba54b"; } catch (e) {}   // 构建号（缓存核对用）
   updateProgress();
 })();
 </script>

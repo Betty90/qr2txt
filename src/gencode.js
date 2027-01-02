@@ -268,10 +268,63 @@
     ctx.putImageData(img, 0, 0);
   }
 
+  /**
+   * 矩形拼屏渲染（R49，M24）：cols×rows 铺进 W×H（方格 cell=min(W/cols,H/rows)，居中留白）。
+   * 手机照片 4:3 / 视频流 16:9 是长方形——矩形网格贴满画幅，比方形网格多收 ~1/3 帧。
+   * 纯 RGBA（bun/node 可测）；highlight 为格序号（0 起始，行优先）。
+   */
+  function renderGridRect(qrs, W, H, cols, rows, highlight) {
+    const cell = Math.min(Math.floor(W / cols), Math.floor(H / rows));
+    const data = new Uint8ClampedArray(W * H * 4);
+    data.fill(255);
+    const ox = (W - cell * cols) >> 1, oy = (H - cell * rows) >> 1;
+    const border = 4;
+    const cnt = Math.min(qrs.length, cols * rows);
+    for (let idx = 0; idx < cnt; idx++) {
+      const qr = qrs[idx];
+      const n = qr.getModuleCount();
+      const gap = Math.max(3, Math.round(cell * 0.03));
+      const k = (cell - gap * 2) / (n + border * 2);
+      const gx = ox + (idx % cols) * cell + gap, gy = oy + Math.floor(idx / cols) * cell + gap;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+        if (!qr.isDark(r, c)) continue;
+        const x0 = gx + Math.round((border + r) * k), x1 = gx + Math.round((border + r + 1) * k);
+        const y0 = gy + Math.round((border + c) * k), y1 = gy + Math.round((border + c + 1) * k);
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const o = (y * W + x) * 4;
+          data[o] = data[o + 1] = data[o + 2] = 0;
+        }
+      }
+    }
+    if (typeof highlight === "number" && highlight >= 0 && highlight < cnt) {   // R39 同款红框
+      const bw = Math.max(4, Math.round(cell * 0.035));
+      const rx = ox + (highlight % cols) * cell, ry = oy + Math.floor(highlight / cols) * cell;
+      const red = function (x, y) {
+        if (x < 0 || y < 0 || x >= W || y >= H) return;
+        const o = (y * W + x) * 4;
+        data[o] = 220; data[o + 1] = 30; data[o + 2] = 30;
+      };
+      for (let y = ry; y < ry + cell; y++) for (let t = 0; t < bw; t++) { red(rx + t, y); red(rx + cell - 1 - t, y); }
+      for (let x = rx; x < rx + cell; x++) for (let t = 0; t < bw; t++) { red(x, ry + t); red(x, ry + cell - 1 - t); }
+    }
+    return { data: data, width: W, height: H, cell: cell };
+  }
+
+  /** 矩形拼屏渲染到 canvas（与 renderGridRect 同一套数学）。 */
+  function drawGridRect(qrs, canvas, W, H, cols, rows, highlight) {
+    const px = renderGridRect(qrs, W, H, cols, rows, highlight);
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(W, H);
+    img.data.set(px.data);
+    ctx.putImageData(img, 0, 0);
+  }
+
   return { init: init, makeQR: makeQR, buildFrames: buildFrames,
            buildFramesSecure: buildFramesSecure,
            buildFramesFile: buildFramesFile, buildFramesFileSecure: buildFramesFileSecure,
            drawQR: drawQR,
            renderFit: renderFit, drawQRFit: drawQRFit, fitSize: fitSize,
-           renderGrid: renderGrid, drawGrid: drawGrid };
+           renderGrid: renderGrid, drawGrid: drawGrid,
+           renderGridRect: renderGridRect, drawGridRect: drawGridRect };
 });

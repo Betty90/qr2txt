@@ -240,7 +240,7 @@
     if (!px || !py || Math.abs(px - py) / Math.max(px, py) > 0.12) return null;
     // 格数按轴独立：尾屏（末屏不满格）暗区非正方形，nx/ny 允许不等；空格解码自然失败
     const nx = Math.round(gw / px + 0.11), ny = Math.round(gh / py + 0.11);
-    if (nx < 2 || nx > 6 || ny < 2 || ny > 6) return null;
+    if (nx < 2 || nx > 8 || ny < 2 || ny > 8) return null;   // R49：矩形拼屏（列数最多 8）
     const ox = Math.round(ex[0] - (nx * px - gw) / 2), oy = Math.round(ey[0] - (ny * py - gh) / 2);
     return { x: Math.max(0, ox), y: Math.max(0, oy), cw: px, ch: py, gx: nx, gy: ny };
   }
@@ -342,7 +342,7 @@
     decodeImageData: decodeImageData,
     decodeImageDataGrids: decodeImageDataGrids,
     decodeImageDataMulti: decodeImageDataMulti,
-    boxBlur3: boxBlur3,
+    cropRGBA: cropRGBA,
     gridBounds: gridBounds,
   };
 });

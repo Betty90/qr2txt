@@ -3038,12 +3038,65 @@ var qrcode = function() {
     ctx.putImageData(img, 0, 0);
   }
 
+  /**
+   * 矩形拼屏渲染（R49，M24）：cols×rows 铺进 W×H（方格 cell=min(W/cols,H/rows)，居中留白）。
+   * 手机照片 4:3 / 视频流 16:9 是长方形——矩形网格贴满画幅，比方形网格多收 ~1/3 帧。
+   * 纯 RGBA（bun/node 可测）；highlight 为格序号（0 起始，行优先）。
+   */
+  function renderGridRect(qrs, W, H, cols, rows, highlight) {
+    const cell = Math.min(Math.floor(W / cols), Math.floor(H / rows));
+    const data = new Uint8ClampedArray(W * H * 4);
+    data.fill(255);
+    const ox = (W - cell * cols) >> 1, oy = (H - cell * rows) >> 1;
+    const border = 4;
+    const cnt = Math.min(qrs.length, cols * rows);
+    for (let idx = 0; idx < cnt; idx++) {
+      const qr = qrs[idx];
+      const n = qr.getModuleCount();
+      const gap = Math.max(3, Math.round(cell * 0.03));
+      const k = (cell - gap * 2) / (n + border * 2);
+      const gx = ox + (idx % cols) * cell + gap, gy = oy + Math.floor(idx / cols) * cell + gap;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+        if (!qr.isDark(r, c)) continue;
+        const x0 = gx + Math.round((border + r) * k), x1 = gx + Math.round((border + r + 1) * k);
+        const y0 = gy + Math.round((border + c) * k), y1 = gy + Math.round((border + c + 1) * k);
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const o = (y * W + x) * 4;
+          data[o] = data[o + 1] = data[o + 2] = 0;
+        }
+      }
+    }
+    if (typeof highlight === "number" && highlight >= 0 && highlight < cnt) {   // R39 同款红框
+      const bw = Math.max(4, Math.round(cell * 0.035));
+      const rx = ox + (highlight % cols) * cell, ry = oy + Math.floor(highlight / cols) * cell;
+      const red = function (x, y) {
+        if (x < 0 || y < 0 || x >= W || y >= H) return;
+        const o = (y * W + x) * 4;
+        data[o] = 220; data[o + 1] = 30; data[o + 2] = 30;
+      };
+      for (let y = ry; y < ry + cell; y++) for (let t = 0; t < bw; t++) { red(rx + t, y); red(rx + cell - 1 - t, y); }
+      for (let x = rx; x < rx + cell; x++) for (let t = 0; t < bw; t++) { red(x, ry + t); red(x, ry + cell - 1 - t); }
+    }
+    return { data: data, width: W, height: H, cell: cell };
+  }
+
+  /** 矩形拼屏渲染到 canvas（与 renderGridRect 同一套数学）。 */
+  function drawGridRect(qrs, canvas, W, H, cols, rows, highlight) {
+    const px = renderGridRect(qrs, W, H, cols, rows, highlight);
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(W, H);
+    img.data.set(px.data);
+    ctx.putImageData(img, 0, 0);
+  }
+
   return { init: init, makeQR: makeQR, buildFrames: buildFrames,
            buildFramesSecure: buildFramesSecure,
            buildFramesFile: buildFramesFile, buildFramesFileSecure: buildFramesFileSecure,
            drawQR: drawQR,
            renderFit: renderFit, drawQRFit: drawQRFit, fitSize: fitSize,
-           renderGrid: renderGrid, drawGrid: drawGrid };
+           renderGrid: renderGrid, drawGrid: drawGrid,
+           renderGridRect: renderGridRect, drawGridRect: drawGridRect };
 });
 
 </script>
@@ -3112,6 +3165,8 @@ var qrcode = function() {
             <option value="1">单码</option><option value="4">2×2</option>
             <option value="9" selected>3×3</option><option value="16">4×4</option>
             <option value="25">5×5（拍照）</option><option value="36">6×6（拍照）</option>
+            <option value="8">2×4 矩形</option><option value="12">3×4 矩形</option>
+            <option value="18">3×6 矩形</option><option value="24">4×6 矩形</option><option value="32">4×8 矩形</option>
           </select>
         </span>
         <span>显示大小
@@ -3136,6 +3191,7 @@ var qrcode = function() {
         若手机提示缺第 p 页，在上方「跳转」框输入 p 重播该页（拼屏下会红框标出该帧所在格）。
         扫码不畅时：拖大「显示大小」或点「全屏」（自动放大到铺满屏幕）；<b>用相机实时扫请把拼屏切「单码」</b>（手机视频流分辨率有限，装不下拼屏格子——拼屏走拍照→相册路径）。
         <b>高密模式（×2.4 帧数减半）</b>：每帧更密、需更大显示——建议<b>全屏 + 拍照→相册</b>路径（导出图自动放大到 660px/码）；相机实时模式慎用；拼屏限 2×2/3×3；老扫描器完全兼容。
+        <b>矩形拼屏（2×4 等）</b>：贴合手机照片 4:3 / 视频 16:9 的长方形画幅，同尺寸比方形多收 ~1/3 帧（3×4=12 vs 3×3=9）——同样走拍照路径。</b>
       </div>
     </div>
   </section>
@@ -3277,7 +3333,15 @@ var qrcode = function() {
       cur = idx - (idx % K);                          // 对齐到屏首帧
       var end = Math.min(cur + K, F.n);
       var disp = fsSize || parseInt($("qrSize").value, 10);
-      drawAtDpr($("stage"), disp, function (cv, px) { QRGEN.drawGrid(F.qrs.slice(cur, end), cv, px, K, hi); });
+      if (RECT[K]) {                                  // R49：矩形拼屏（贴满 4:3 照片/16:9 流画幅）
+        var shape = RECT[K];
+        var dispW = Math.round(disp * shape[0] / shape[1]);
+        drawAtDprWH($("stage"), dispW, disp, function (cv, pxW, pxH) {
+          QRGEN.drawGridRect(F.qrs.slice(cur, end), cv, pxW, pxH, shape[0], shape[1], hi);
+        });
+      } else {
+        drawAtDpr($("stage"), disp, function (cv, px) { QRGEN.drawGrid(F.qrs.slice(cur, end), cv, px, K, hi); });
+      }
       $("badge").textContent = (cur + 1) + "–" + end + "/" + F.n;
       $("frameNo").value = idx + 1;
       $("gcInfo").textContent = "CRC32 " + F.gc + " · 第 " + (cur + 1) + "–" + end + " 帧 / 共 " + F.n +
@@ -3304,6 +3368,14 @@ var qrcode = function() {
     cv.style.width = disp + "px";
     cv.style.height = disp + "px";
   }
+  /** R49：矩形拼屏形状表（K → [cols, rows]）与宽高版 dpr 出图 */
+  var RECT = { 8: [4, 2], 12: [4, 3], 18: [6, 3], 24: [6, 4], 32: [8, 4] };
+  function drawAtDprWH(cv, dispW, dispH, draw) {
+    var dpr = Math.min(3, window.devicePixelRatio || 1);
+    draw(cv, Math.round(dispW * dpr), Math.round(dispH * dpr));
+    cv.style.width = dispW + "px";
+    cv.style.height = dispH + "px";
+  }
   // ---------- 轮播 ----------
   function play() {
     if (playing) return;
@@ -3324,8 +3396,8 @@ var qrcode = function() {
   $("gridK").addEventListener("change", function () {   // R42：拼屏切换（实时重绘）
     K = parseInt(this.value, 10) || 1;
     hi = -1;
-    if (K >= 25) {                                     // R43：大网格 = 拍照路径（相机实时流装不下）
-      toast("大网格为拍照模式：点「全屏」→ 手机拍照 → 扫描器「相册识别」多选，一张照片收 " + K + " 帧");
+    if (K >= 25 || RECT[K]) {                          // R43/R49：大网格与矩形 = 拍照路径
+      toast("该档位为拍照模式：点「全屏」→ 手机拍照（网格占满画面）→ 扫描器「相册识别」多选，一张照片收 " + K + " 帧");
     } else if (K > 1) {                                // R39 现场：拼屏小舞台相机扫不动——自动放大
       var q = $("qrSize");
       if (parseInt(q.value, 10) < 800) {
@@ -3384,16 +3456,27 @@ var qrcode = function() {
   $("btnExport").addEventListener("click", function () {
     pause();
     if (K > 1) {
-      var g = Math.round(Math.sqrt(K));
       var expCell = ($("dens").value === "hi") ? 660 : 500;   // R46：每码 500px（v24 ≥3.9px/模块）；高密 v39 需 ≥600px（实测 500 失败）
-      var total = expCell * g;
+      var total, totalH;
+      if (RECT[K]) {                                  // R49：矩形拼屏图
+        var shapeE = RECT[K];
+        total = expCell * shapeE[0]; totalH = expCell * shapeE[1];
+      } else {
+        var g = Math.round(Math.sqrt(K));
+        total = totalH = expCell * g;
+      }
       var sheet = 0, sheets = Math.ceil(F.n / K);
       function nextSheet() {
         if (sheet >= sheets) return;
         var base = sheet * K;
         var end = Math.min(base + K, F.n);
         var c = document.createElement("canvas");
-        QRGEN.drawGrid(F.qrs.slice(base, end), c, total, K, -1);   // R41：每图 K 码（尾屏留白）
+        if (RECT[K]) {                                // R49：矩形拼屏导出
+          var shapeX = RECT[K];
+          QRGEN.drawGridRect(F.qrs.slice(base, end), c, total, totalH, shapeX[0], shapeX[1], -1);
+        } else {
+          QRGEN.drawGrid(F.qrs.slice(base, end), c, total, K, -1); // R41：每图 K 码（尾屏留白）
+        }
         c.toBlob(function (blob) {
           var a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
@@ -3431,7 +3514,7 @@ var qrcode = function() {
     $("player").style.display = "none";
     $("inputPane").style.display = "block";
   });
-  try { document.getElementById("bld").textContent = "bee54bcf"; } catch (e) {}   // 构建号（缓存核对用）
+  try { document.getElementById("bld").textContent = "bc9ba54b"; } catch (e) {}   // 构建号（缓存核对用）
 })();
 </script>
 </body>

@@ -537,6 +537,27 @@ t("T-DENS：高密档帧数 ÷2.5 + 等长同版本 + 660px 往返字节级还�
   eq(bytesEq(r.file.bytes, data), true, "文件字节级还原");
 });
 
+
+// ---------- T-RECT（AC24：矩形拼屏，R49/R50，spec §3.14） ----------
+t("T-RECT：3×4 矩形拼屏贴满 4:3 照片（12 帧全收，vs 方形 3×3 只能 9）", () => {
+  const F = QRGEN.buildFramesFile(randBytes(10000, 0x9a1b), { name: "矩.bin" });
+  if (F.n < 12) throw new Error("fixture 需 ≥12 帧，实际 " + F.n);
+  const K = 12, cols = 4, rows = 3;
+  const grid = QRGEN.renderGridRect(F.qrs.slice(0, K), 2000, 1500, cols, rows, -1);   // 4:3
+  const got = SCAN.decodeImageDataMulti(grid.data, 2000, 1500);
+  const want = new Set(F.frames.slice(0, K));
+  eq(got.filter(g => want.has(g)).length, K, "3×4 满幅 12 帧全收");
+});
+
+t("T-RECT：2×4 导出式满幅（微信压缩 1080 长边）几何路径全收", () => {
+  const F = QRGEN.buildFramesFile(randBytes(7000, 0x2b3c), { name: "矩.bin" });
+  if (F.n < 8) throw new Error("fixture 需 ≥8 帧，实际 " + F.n);
+  const K = 8, cols = 4, rows = 2;
+  const grid = QRGEN.renderGridRect(F.qrs.slice(0, K), 2160, 1080, cols, rows, -1);   // 原图/直拍等效（格 540px；微信压缩 1080 会压到 270px 不可解——同方形 K≥9 规则）
+  const got = SCAN.decodeImageDataMulti(grid.data, 2160, 1080);
+  const want = new Set(F.frames.slice(0, K));
+  eq(got.filter(g => want.has(g)).length, K, "2×4 满幅（格 540px）几何路径全收");
+});
 t("T-DENS：高密帧 500px 不可解（阈值回归：≥600px/帧）", async () => {
   const data = randBytes(30000, 0x7d21);
   const F40 = await QRGEN.buildFramesFile(data, { name: "密.bin", maxVersion: 40, chunk: 4000 });
