@@ -504,6 +504,47 @@ t("T-GRID2：源格物理阈值回归——331px/格（2.65px/模块，1080p 全
   eq(got.filter(g => want.has(g)).length, K, "331px 源格 = 可解下界，拍照全收");
 });
 
+// ---------- T-DENS（AC23：v40 密度模式，R46/R47，spec §3.13） ----------
+t("T-DENS：高密档帧数 ÷2.5 + 等长同版本 + 660px 往返字节级还原", async () => {
+  const data = randBytes(30000, 0x7d21);
+  const F25 = await QRGEN.buildFramesFile(data, { name: "密.bin" });
+  const F40 = await QRGEN.buildFramesFile(data, { name: "密.bin", maxVersion: 40, chunk: 4000 });
+  eq(F25.n >= 30, true, "标准档基线 ≥30 帧");
+  eq(F40.n * 2 <= F25.n, true, "高密帧数 ≤ 标准档 ÷2（实测 " + F25.n + "→" + F40.n + " = ×" + (F25.n / F40.n).toFixed(2) + "）");
+  eq(F40.versions.every(v => v <= 40), true, "版本 ≤40（实际 v" + Math.max(...F40.versions) + "）");
+  eq(new Set(F40.versions).size, 1, "全批同一 QR 版本（I10 继承）");
+  eq(F40.frames.every(s => JSON.parse(s).d.length === JSON.parse(F40.frames[0]).d.length), true, "全批 d 等长");
+  // 660px 渲染解码往返（乱序）
+  const order = F40.frames.map((_, i) => i).sort(() => Math.random() - 0.5);
+  const c = new QR2TXT.Collector();
+  let ok = 0;
+  for (const i of order) {
+    const img = QRGEN.renderFit(F40.qrs[i], 660, 4);
+    // 加 70px 白边距（真实显示/照片里码四周有背景；满幅顶边触发 jsQR 边缘二值化缺陷）
+    const PAD = 70, W = 660 + PAD * 2;
+    const padded = new Uint8ClampedArray(W * W * 4);
+    for (let k = 0; k < padded.length; k += 4) { padded[k] = padded[k+1] = padded[k+2] = 255; padded[k+3] = 255; }
+    for (let y = 0; y < 660; y++) for (let x = 0; x < 660; x++) {
+      const so = (y * 660 + x) * 4, to = ((y + PAD) * W + x + PAD) * 4;
+      padded[to] = img.data[so]; padded[to+1] = img.data[so+1]; padded[to+2] = img.data[so+2]; padded[to+3] = 255;
+    }
+    const s = SCAN.decodeImageData(padded, W, W);
+    if (s) { c.add(s); ok++; }
+  }
+  eq(ok, F40.n, "660px 全部解出（" + ok + "/" + F40.n + "）");
+  const r = c.merge();
+  eq(r.ok, true, "merge ok");
+  eq(bytesEq(r.file.bytes, data), true, "文件字节级还原");
+});
+
+t("T-DENS：高密帧 500px 不可解（阈值回归：≥600px/帧）", async () => {
+  const data = randBytes(30000, 0x7d21);
+  const F40 = await QRGEN.buildFramesFile(data, { name: "密.bin", maxVersion: 40, chunk: 4000 });
+  const img = QRGEN.renderFit(F40.qrs[0], 500, 4);
+  const s = SCAN.decodeImageData(img.data, 500, 500);
+  eq(s === null, true, "500px（2.7px/模块）解不出 = 物理阈值锚点");
+});
+
 
 function readFixturePng(name) {          // 最小 PNG 读取（8-bit RGBA，pako 解 IDAT + 反滤波）
   const buf = readFileSync(new URL("fixtures/" + name, import.meta.url));

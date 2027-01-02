@@ -3111,6 +3111,12 @@ var qrcode = function() {
           <input type="range" id="qrSize" min="240" max="960" step="20" value="400">
           <span id="qrSizeVal">400px</span>
         </span>
+        <span>密度
+          <select id="dens">
+            <option value="std" selected>标准（兼容）</option>
+            <option value="hi">高密 ×2.4</option>
+          </select>
+        </span>
         <button id="btnFull" class="sec">全屏</button>
         <button id="btnExport" class="sec">导出全部 PNG</button>
         <button id="btnBack" class="sec">← 重新编辑</button>
@@ -3122,6 +3128,7 @@ var qrcode = function() {
         文件模式：收齐后手机端直接复原为原文件，可保存/转发（老版扫描器不支持文件帧，需 q2t 新版）。
         若手机提示缺第 p 页，在上方「跳转」框输入 p 重播该页（拼屏下会红框标出该帧所在格）。
         扫码不畅时：拖大「显示大小」或点「全屏」（自动放大到铺满屏幕）；<b>用相机实时扫请把拼屏切「单码」</b>（手机视频流分辨率有限，装不下拼屏格子——拼屏走拍照→相册路径）。
+        <b>高密模式（×2.4 帧数减半）</b>：每帧更密、需更大显示——建议<b>全屏 + 拍照→相册</b>路径（导出图自动放大到 660px/码）；相机实时模式慎用；拼屏限 2×2/3×3；老扫描器完全兼容。
       </div>
     </div>
   </section>
@@ -3195,14 +3202,19 @@ var qrcode = function() {
     try {
       var t0 = Date.now();
       var pw = $("pwd").value;
+      var densOpts = null;
+      if ($("dens").value === "hi") densOpts = { maxVersion: 40, chunk: 4000 };   // R46：高密（自适应折半落 ~2000B/帧）
       if (fileMode) {
-        F = pw ? await QRGEN.buildFramesFileSecure(fileMode.bytes,
-                     { name: fileMode.name, mime: fileMode.mime, password: pw })
-               : await QRGEN.buildFramesFile(fileMode.bytes,
-                     { name: fileMode.name, mime: fileMode.mime });
+        var fopts = { name: fileMode.name, mime: fileMode.mime };
+        if (densOpts) Object.assign(fopts, densOpts);
+        if (pw) fopts.password = pw;
+        F = pw ? await QRGEN.buildFramesFileSecure(fileMode.bytes, fopts)
+               : await QRGEN.buildFramesFile(fileMode.bytes, fopts);
       } else {
-        F = pw ? await QRGEN.buildFramesSecure($("txt").value, { password: pw })
-               : QRGEN.buildFrames($("txt").value);
+        var topts = densOpts ? Object.assign({}, densOpts) : {};
+        if (pw) topts.password = pw;
+        F = pw ? await QRGEN.buildFramesSecure($("txt").value, topts)
+               : QRGEN.buildFrames($("txt").value, topts);
       }
       var dt = Date.now() - t0;
       var maxV = Math.max.apply(null, F.versions);
@@ -3215,8 +3227,13 @@ var qrcode = function() {
       $("stats").textContent =
         (fileMode ? ((F.v === 4 ? "🔒 加密文件" : "📁 文件") + " " + F.name + " · ") : (F.v === 2 ? "🔒 已加密 · " : "")) +
         F.n + " 帧 · QR v" + maxV + " · 压缩后 " + (kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : Math.round(kb) + " KB");
+      if (densOpts) {                                   // R47：高密对比文案
+        var stdN = Math.ceil(F.n * F.chunk / 800);      // 标准档等效帧数（800B/帧）
+        $("stats").textContent += " · 高密 ×" + (stdN / F.n).toFixed(1) + "（标准约 " + stdN + " 帧）";
+      }
       // R42：拼屏默认自动（生成时按帧数选 K；用户可随时在「拼屏」下拉改）
       K = F.n < 16 ? 1 : 4;   // R42 v2.7：默认 4（微信普通压缩可用）；9/16 需原图/直拍
+      if (densOpts && K > 9) K = 9;                     // R46：高密下 4×4 格 451px<600 物理不可解 → 收窄 {1,4,9}
       $("gridK").value = String(K);
       if (K > 1) {                                        // R39 现场：拼屏自动放大到 800px（小舞台相机扫不动）
         var q0 = $("qrSize");
@@ -3361,7 +3378,7 @@ var qrcode = function() {
     pause();
     if (K > 1) {
       var g = Math.round(Math.sqrt(K));
-      var expCell = 500;                                 // 每码 500px（v24 ≥3.9px/模块，保解码）
+      var expCell = ($("dens").value === "hi") ? 660 : 500;   // R46：每码 500px（v24 ≥3.9px/模块）；高密 v39 需 ≥600px（实测 500 失败）
       var total = expCell * g;
       var sheet = 0, sheets = Math.ceil(F.n / K);
       function nextSheet() {
@@ -3407,7 +3424,7 @@ var qrcode = function() {
     $("player").style.display = "none";
     $("inputPane").style.display = "block";
   });
-  try { document.getElementById("bld").textContent = "b95eb539"; } catch (e) {}   // 构建号（缓存核对用）
+  try { document.getElementById("bld").textContent = "bee54bcf"; } catch (e) {}   // 构建号（缓存核对用）
 })();
 </script>
 </body>
